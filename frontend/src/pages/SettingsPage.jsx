@@ -1,0 +1,330 @@
+import React, { useRef, useState } from 'react';
+import { Camera, Lock, Trash2, User } from 'lucide-react';
+import Layout from '../components/Layout';
+import { api, resolveMediaUrl } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { COMMON_TIMEZONES, COUNTRIES, CURRENCIES } from '../lib/constants';
+import { formatDate, getInitials } from '../lib/format';
+
+export default function SettingsPage() {
+  const { user, setUser, applyAuthUpdate } = useAuth();
+  const { mode, setMode } = useTheme();
+  const toast = useToast();
+  const fileRef = useRef(null);
+
+  const [fullName, setFullName] = useState(user?.full_name || '');
+  const [country, setCountry] = useState(user?.country || 'US');
+  const [currency, setCurrency] = useState(user?.preferred_currency || 'USD');
+  const [timezone, setTimezone] = useState(user?.preferences?.timezone || 'UTC');
+  const [language, setLanguage] = useState(user?.preferences?.language || 'en');
+  const [notifyInvitations, setNotifyInvitations] = useState(
+    user?.preferences?.notify_invitations ?? true
+  );
+  const [notifyExpenses, setNotifyExpenses] = useState(
+    user?.preferences?.notify_expenses ?? true
+  );
+  const [notifySettlements, setNotifySettlements] = useState(
+    user?.preferences?.notify_settlements ?? true
+  );
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const [curPassword, setCurPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPass, setSavingPass] = useState(false);
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const updated = await api.updateMe({
+        full_name: fullName.trim(),
+        country,
+        preferred_currency: currency,
+        preferences: {
+          timezone,
+          language,
+          theme: mode,
+          notify_invitations: notifyInvitations,
+          notify_expenses: notifyExpenses,
+          notify_settlements: notifySettlements,
+        },
+      });
+      setUser(updated);
+      toast.success('Profile and preferences saved.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const updated = await api.uploadAvatar(file);
+      setUser(updated);
+      toast.success('Profile picture updated.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleDeleteAvatar = async () => {
+    try {
+      const updated = await api.deleteAvatar();
+      setUser(updated);
+      toast.info('Profile picture removed.');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      toast.error('New password and confirmation do not match.');
+      return;
+    }
+    setSavingPass(true);
+    try {
+      const res = await api.changePassword({
+        current_password: curPassword,
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      });
+      applyAuthUpdate(res);
+      setCurPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast.success('Password updated and other sessions invalidated.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSavingPass(false);
+    }
+  };
+
+  return (
+    <Layout
+      title="Settings & Profile"
+      subtitle="Manage your profile, international defaults, appearance, and account security."
+    >
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Profile Form */}
+        <div className="slate-card p-6 lg:col-span-7">
+          <div className="mb-6 flex flex-wrap items-center gap-4 border-b border-slate-100 pb-6 dark:border-slate-800">
+            {user?.avatar_url ? (
+              <img
+                src={resolveMediaUrl(user.avatar_url)}
+                alt={user.full_name}
+                className="h-16 w-16 rounded-2xl object-cover"
+              />
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-navy-900 text-lg font-bold text-white dark:bg-emerald-600">
+                {getInitials(user?.full_name)}
+              </div>
+            )}
+            <div className="flex-1">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">{user?.full_name}</h2>
+              <p className="text-xs text-slate-500">{user?.email}</p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Member since {formatDate(user?.created_at, timezone)}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={handleAvatarChange}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                <Camera className="h-3.5 w-3.5" /> Upload
+              </button>
+              {user?.avatar_url && (
+                <button
+                  type="button"
+                  onClick={handleDeleteAvatar}
+                  className="btn-secondary px-2.5 py-1.5 text-xs text-rose-600"
+                  title="Remove avatar"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveProfile} className="space-y-4">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <User className="h-4 w-4 text-emerald-600" /> Profile &amp; International Preferences
+            </h3>
+            <div>
+              <label className="slate-label">Full Name</label>
+              <input
+                className="slate-input"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="slate-label">Country</label>
+                <select className="slate-input" value={country} onChange={(e) => setCountry(e.target.value)}>
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="slate-label">Preferred Currency</label>
+                <select className="slate-input" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} — {c.name} ({c.symbol})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="slate-label">Time Zone</label>
+                <select className="slate-input" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                  {COMMON_TIMEZONES.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="slate-label">Language</label>
+                <select className="slate-input" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                  <option value="en">English (en)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="slate-label">Appearance</label>
+              <div className="grid grid-cols-3 gap-2">
+                {['light', 'dark', 'system'].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setMode(opt)}
+                    className={`rounded-xl border py-2 text-xs font-semibold capitalize transition ${
+                      mode === opt
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="slate-label">In-App Notifications</label>
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={notifyInvitations}
+                    onChange={(e) => setNotifyInvitations(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600"
+                  />
+                  Group invitations &amp; new members
+                </label>
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={notifyExpenses}
+                    onChange={(e) => setNotifyExpenses(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600"
+                  />
+                  New and updated expenses
+                </label>
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={notifySettlements}
+                    onChange={(e) => setNotifySettlements(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600"
+                  />
+                  Settlement requests &amp; completed payments
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button type="submit" className="btn-primary" disabled={savingProfile}>
+                {savingProfile ? 'Saving...' : 'Save Preferences'}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Security */}
+        <div className="slate-card h-fit p-6 lg:col-span-5">
+          <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <Lock className="h-4 w-4 text-emerald-600" /> Change Password
+          </h3>
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <div>
+              <label className="slate-label">Current Password</label>
+              <input
+                type="password"
+                className="slate-input"
+                value={curPassword}
+                onChange={(e) => setCurPassword(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="slate-label">New Password</label>
+              <input
+                type="password"
+                className="slate-input"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min. 8 characters"
+                required
+              />
+            </div>
+            <div>
+              <label className="slate-label">Confirm New Password</label>
+              <input
+                type="password"
+                className="slate-input"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn-navy w-full" disabled={savingPass}>
+              {savingPass ? 'Updating...' : 'Update Password'}
+            </button>
+          </form>
+        </div>
+      </div>
+    </Layout>
+  );
+}

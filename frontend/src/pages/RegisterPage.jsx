@@ -1,0 +1,185 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import BrandMark from '../components/BrandMark';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { COUNTRIES, CURRENCIES } from '../lib/constants';
+
+export default function RegisterPage() {
+  const { register } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+
+  const browserTz = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  })();
+
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [country, setCountry] = useState('US');
+  const [preferredCurrency, setPreferredCurrency] = useState('USD');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Password and confirmation password do not match.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await register({
+        full_name: fullName.trim(),
+        email: email.trim(),
+        password,
+        confirm_password: confirmPassword,
+        country,
+        preferred_currency: preferredCurrency,
+        timezone: browserTz,
+      });
+      toast.success('Your SLATE account is ready!');
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err.message || 'Registration failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-10 dark:bg-navy-950">
+      <div className="w-full max-w-lg">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Link to="/">
+            <BrandMark size={40} />
+          </Link>
+          <h1 className="mt-5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Create your SLATE account
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+            Start splitting expenses fairly across any country and currency.
+          </p>
+        </div>
+
+        <div className="slate-card p-6 sm:p-8">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                {error}
+              </div>
+            )}
+
+            <div>
+              <label className="slate-label">Full Name</label>
+              <input
+                className="slate-input"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Alex Rivera"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="slate-label">Email Address</label>
+              <input
+                type="email"
+                className="slate-input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="alex@example.com"
+                autoComplete="email"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="slate-label">Password</label>
+                <input
+                  type="password"
+                  className="slate-input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Min. 8 characters"
+                  autoComplete="new-password"
+                  required
+                />
+              </div>
+              <div>
+                <label className="slate-label">Confirm Password</label>
+                <input
+                  type="password"
+                  className="slate-input"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repeat password"
+                  autoComplete="new-password"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="slate-label">Country</label>
+                <select
+                  className="slate-input"
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="slate-label">Preferred Currency</label>
+                <select
+                  className="slate-input"
+                  value={preferredCurrency}
+                  onChange={(e) => setPreferredCurrency(e.target.value)}
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} — {c.name} ({c.symbol})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
+              {loading ? 'Creating account...' : 'Create Account'}
+            </button>
+          </form>
+
+          <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+            Already have an account?{' '}
+            <Link
+              to="/login"
+              className="font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
+            >
+              Sign in
+            </Link>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

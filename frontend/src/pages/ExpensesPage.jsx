@@ -1,0 +1,340 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Download, Pencil, Plus, Receipt, Search, Trash2 } from 'lucide-react';
+import Layout from '../components/Layout';
+import EmptyState from '../components/EmptyState';
+import ExpenseModal from '../components/ExpenseModal';
+import ConfirmDialog from '../components/ConfirmDialog';
+import Modal from '../components/Modal';
+import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { CURRENCIES, EXPENSE_CATEGORIES } from '../lib/constants';
+import { downloadCsv, formatCurrency, formatDate } from '../lib/format';
+
+export default function ExpensesPage() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const tz = user?.preferences?.timezone || 'UTC';
+
+  const [groups, setGroups] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+
+  const [filters, setFilters] = useState({
+    search: '',
+    group_id: '',
+    category: '',
+    currency: '',
+    sort_by: 'expense_date',
+    sort_dir: 'desc',
+  });
+
+  const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [grpRes, expRes] = await Promise.all([
+        api.listGroups(),
+        api.listExpenses(filters),
+      ]);
+      setGroups(grpRes.groups || []);
+      setExpenses(expRes.expenses || []);
+      setTotal(expRes.total || 0);
+    } catch (err) {
+      toast.error(err.message || 'Could not load expenses.');
+    } finally {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters]);
+
+  useEffect(() => {
+    const timer = setTimeout(loadData, 200);
+    return () => clearTimeout(timer);
+  }, [loadData]);
+
+  const handleDelete = async () => {
+    if (!deleting) return;
+    try {
+      await api.deleteExpense(deleting.id);
+      toast.success(`Deleted "${deleting.title}".`);
+      setDeleting(null);
+      loadData();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleExport = () => {
+    if (expenses.length === 0) return;
+    downloadCsv(
+      'slate-expenses.csv',
+      ['Date', 'Title', 'Group', 'Category', 'Paid By', 'Split Method', 'Amount', 'Currency', 'Notes'],
+      expenses.map((e) => [
+        formatDate(e.expense_date, tz, 'iso'),
+        e.title,
+        e.group_name,
+        e.category,
+        e.paid_by?.full_name,
+        e.split_method,
+        e.amount,
+        e.currency,
+        e.notes || '',
+      ])
+    );
+    toast.success('Exported expenses to CSV.');
+  };
+
+  return (
+    <Layout
+      title="Expenses"
+      subtitle={`${total} recorded transaction(s) across your groups.`}
+      actions={
+        <>
+          <button onClick={handleExport} className="btn-secondary" disabled={expenses.length === 0}>
+            <Download className="h-4 w-4" /> Export CSV
+          </button>
+          <button
+            onClick={() => {
+              setEditing(null);
+              setShowModal(true);
+            }}
+            className="btn-primary"
+            disabled={groups.length === 0}
+          >
+            <Plus className="h-4 w-4" /> Add Expense
+          </button>
+        </>
+      }
+    >
+      {/* Filters */}
+      <div className="slate-card mb-6 grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="relative lg:col-span-2">
+          <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+          <input
+            className="slate-input pl-10"
+            placeholder="Search title, description, or notes..."
+            value={filters.search}
+            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+          />
+        </div>
+        <select
+          className="slate-input"
+          value={filters.group_id}
+          onChange={(e) => setFilters((f) => ({ ...f, group_id: e.target.value }))}
+        >
+          <option value="">All Groups</option>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="slate-input"
+          value={filters.category}
+          onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
+        >
+          <option value="">All Categories</option>
+          {EXPENSE_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <select
+          className="slate-input"
+          value={filters.currency}
+          onChange={(e) => setFilters((f) => ({ ...f, currency: e.target.value }))}
+        >
+          <option value="">All Currencies</option>
+          {CURRENCIES.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <div className="slate-card h-64 animate-pulse" />
+      ) : expenses.length === 0 ? (
+        <EmptyState
+          icon={Receipt}
+          title="No expenses found"
+          description={
+            groups.length === 0
+              ? 'Create a group first, then start adding shared expenses.'
+              : 'Adjust your filters or add a new shared expense.'
+          }
+          action={
+            groups.length > 0 && (
+              <button
+                onClick={() => {
+                  setEditing(null);
+                  setShowModal(true);
+                }}
+                className="btn-primary"
+              >
+                <Plus className="h-4 w-4" /> Add Expense
+              </button>
+            )
+          }
+        />
+      ) : (
+        <div className="slate-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[740px] text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-navy-950/60 dark:text-slate-400">
+                <tr>
+                  <th className="px-5 py-3">Date</th>
+                  <th className="px-4 py-3">Expense</th>
+                  <th className="px-4 py-3">Group</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3">Paid By</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {expenses.map((e) => (
+                  <tr key={e.id} className="transition hover:bg-slate-50/70 dark:hover:bg-navy-800/40">
+                    <td className="px-5 py-3.5 text-xs text-slate-500 dark:text-slate-400">
+                      {formatDate(e.expense_date, tz)}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <button
+                        onClick={() => setViewing(e)}
+                        className="text-left font-semibold text-slate-900 hover:text-emerald-600 dark:text-white dark:hover:text-emerald-400"
+                      >
+                        {e.title}
+                      </button>
+                      <p className="text-xs capitalize text-slate-400">
+                        {e.split_method} split · {e.allocations.length} people
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{e.group_name}</td>
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{e.category}</td>
+                    <td className="px-4 py-3.5 text-slate-700 dark:text-slate-200">{e.paid_by?.full_name}</td>
+                    <td className="px-4 py-3.5 text-right">
+                      <p className="tabular-nums font-bold text-slate-900 dark:text-white">
+                        {formatCurrency(e.amount, e.currency)}
+                      </p>
+                      {e.currency !== e.group_currency && e.converted_amount && (
+                        <p className="tabular-nums text-[11px] text-slate-400">
+                          ≈ {formatCurrency(e.converted_amount, e.group_currency)}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex gap-1">
+                        <button
+                          onClick={() => {
+                            setEditing(e);
+                            setShowModal(true);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-navy-700"
+                          title="Edit"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => setDeleting(e)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-500/20"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Detail modal */}
+      <Modal
+        open={Boolean(viewing)}
+        onClose={() => setViewing(null)}
+        title={viewing?.title || 'Expense Details'}
+        subtitle={viewing ? `${viewing.group_name} · ${viewing.category}` : ''}
+      >
+        {viewing && (
+          <div className="space-y-4 text-sm">
+            <div className="rounded-xl bg-slate-50 p-4 dark:bg-navy-950">
+              <p className="text-xs font-semibold uppercase text-slate-400">Total Amount</p>
+              <p className="tabular-nums mt-1 text-2xl font-bold text-slate-900 dark:text-white">
+                {formatCurrency(viewing.amount, viewing.currency)}
+              </p>
+              {viewing.currency !== viewing.group_currency && viewing.converted_amount && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Historical conversion: {formatCurrency(viewing.converted_amount, viewing.group_currency)} (rate{' '}
+                  {viewing.exchange_rate_used} via {viewing.exchange_rate_source})
+                </p>
+              )}
+              <p className="mt-2 text-xs text-slate-500">
+                Paid by <strong>{viewing.paid_by?.full_name}</strong> on{' '}
+                {formatDate(viewing.expense_date, tz)}
+              </p>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                Participant Allocations ({viewing.split_method})
+              </p>
+              <div className="space-y-1.5">
+                {viewing.allocations.map((a) => (
+                  <div
+                    key={a.user_id}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2 dark:border-slate-800"
+                  >
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      {a.user?.full_name}
+                      {a.label && <span className="ml-1.5 text-xs text-slate-400">({a.label})</span>}
+                    </span>
+                    <span className="tabular-nums font-semibold text-slate-900 dark:text-white">
+                      {formatCurrency(a.share_amount, viewing.currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {(viewing.description || viewing.notes) && (
+              <div className="rounded-xl border border-slate-200 p-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                {viewing.description && <p>{viewing.description}</p>}
+                {viewing.notes && <p className="mt-1 text-slate-400">Note: {viewing.notes}</p>}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <ExpenseModal
+        open={showModal}
+        onClose={() => {
+          setShowModal(false);
+          setEditing(null);
+        }}
+        onSaved={loadData}
+        groups={groups}
+        initialExpense={editing}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        onConfirm={handleDelete}
+        title="Delete expense?"
+        message={`Delete "${deleting?.title}"? Group balances will update automatically.`}
+        confirmLabel="Delete Expense"
+      />
+    </Layout>
+  );
+}
