@@ -208,7 +208,14 @@ Within each independent currency ledger:
 
 ---
 
-## Deployment
+## Live Deployment
+
+- **Frontend (Vercel):** `https://slate-dun-xi.vercel.app`
+- **Backend API (Render):** `https://slate-bha8.onrender.com`
+- **Interactive Swagger Docs:** `https://slate-bha8.onrender.com/docs`
+- **Health Check:** `https://slate-bha8.onrender.com/api/health`
+
+## Deployment Guide
 
 ### Frontend (Vercel)
 1. Import this repository into Vercel with Root Directory set to `frontend`.

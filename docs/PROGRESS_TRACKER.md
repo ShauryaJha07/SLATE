@@ -81,13 +81,15 @@
 ---
 
 ### Pending / Remaining User-Only Actions (Before 5 Jan / 15 Jan 2027)
-- [ ] Commit & push Iteration 2 updates to your personal GitHub repo (`https://github.com/ShauryaJha07/SLATE`).
-- [ ] Deploy backend + PostgreSQL on Render (`render.yaml`) and frontend on Vercel (`VITE_API_BASE_URL`). *(Note: do **not** reuse the local dev `SECRET_KEY` visible in an earlier screenshot — Render auto-generates a new one.)*
-- [ ] Smoke-test live deployed URLs (auth, groups, 5 splits, settlements, `SLATE AI`, `X-API-Key`, Swagger `/docs`).
-- [ ] Complete faculty review (deadline: **5 January 2027**) and log feedback below.
-- [ ] Complete at least one peer review cycle and log bugs/usability suggestions below.
-- [ ] Write the required **one-page handwritten report** manually using `docs/ONE_PAGE_REPORT_OUTLINE.md`.
-- [ ] Submit final approved source code to `https://github.com/kamathn-blr/GenAI-CIA2-3-2026Batch.git` (**only after faculty approval**, deadline **15 January 2027**).
+- [x] Deployed backend + Supabase PostgreSQL on Render (`https://slate-bha8.onrender.com`) — `/api/health`, `/openapi.json` (37 routes), `/api/currencies` (40), and live FX (`open.er-api.com`) verified **HTTP 200**
+- [x] Deployed frontend on Vercel (`https://slate-dun-xi.vercel.app`) — **HTTP 200** verified
+- [x] Updated Render `CORS_ORIGINS` & `FRONTEND_URL` to `https://slate-dun-xi.vercel.app` — live CORS preflight verified **HTTP 200** (`access-control-allow-origin: https://slate-dun-xi.vercel.app`, `allow-credentials: true`)
+- [ ] Smoke-test live deployed auth, groups, 5 splits, settlements, `SLATE AI`, and `X-API-Key` in browser
+- [ ] Commit & push updated docs (`README.md`, `docs/`) to `https://github.com/ShauryaJha07/SLATE`
+- [ ] Complete faculty review (deadline: **5 January 2027**) and log feedback below
+- [ ] Complete at least one peer review cycle and log bugs/usability suggestions below
+- [ ] Write the required **one-page handwritten report** manually using `docs/ONE_PAGE_REPORT_OUTLINE.md`
+- [ ] Submit final approved source code to `https://github.com/kamathn-blr/GenAI-CIA2-3-2026Batch.git` (**only after faculty approval**, deadline **15 January 2027**)
 
 ---
 
