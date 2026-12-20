@@ -112,7 +112,12 @@ export const api = {
   removeMember: (groupId, userId) => apiRequest(`/api/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
   createInvitation: (groupId, payload) => apiRequest(`/api/groups/${groupId}/invitations`, { method: 'POST', body: payload }),
   revokeInvitation: (groupId, invId) => apiRequest(`/api/groups/${groupId}/invitations/${invId}`, { method: 'DELETE' }),
+  listMyInvitations: () => apiRequest('/api/groups/invitations/mine'),
+  previewInvitation: (token) => apiRequest(`/api/groups/invitations/token/${encodeURIComponent(token)}`),
+  acceptInvitationById: (invId) => apiRequest(`/api/groups/invitations/by-id/${invId}/accept`, { method: 'POST' }),
+  declineInvitationById: (invId) => apiRequest(`/api/groups/invitations/by-id/${invId}/decline`, { method: 'POST' }),
   acceptInvitation: (token) => apiRequest(`/api/groups/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' }),
+  declineInvitation: (token) => apiRequest(`/api/groups/invitations/${encodeURIComponent(token)}/decline`, { method: 'POST' }),
   getGroupActivity: (groupId) => apiRequest(`/api/groups/${groupId}/activity`),
 
   // Expenses

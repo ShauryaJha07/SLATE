@@ -67,6 +67,13 @@ def test_preview_split_and_expense_edit_delete_permissions(client):
     ).json()
     gid = grp["id"]
 
+    for member in (bob, carol):
+        invs = client.get("/api/groups/invitations/mine", headers=member["headers"]).json()["invitations"]
+        assert client.post(
+            f"/api/groups/invitations/by-id/{invs[0]['id']}/accept",
+            headers=member["headers"],
+        ).status_code == 200
+
     # Bob creates an expense paid by Bob, split between Bob and Alice
     exp = client.post(
         "/api/expenses",

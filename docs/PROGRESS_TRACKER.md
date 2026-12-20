@@ -78,6 +78,15 @@
 - [x] Added live notification badge refresh across route changes and mark-read actions (`Layout.jsx` + `NotificationsPage.jsx`)
 - [x] Verified **SLATE AI** end-to-end live response using `google-genai` (`v1beta`, `gemini-3.5-flash-lite`)
 
+### Iteration 3 — Consent-First Group Invitations (User Testing Improvement — 20 December 2026)
+- [x] Identified during live testing: inviting an existing user by email directly added them to the group without their approval
+- [x] Updated `POST /api/groups` (`member_emails`) and `POST /api/groups/{group_id}/members` to send **pending email invitations** instead of forcing membership (zero schema change required on live Supabase PostgreSQL)
+- [x] Added `GET /api/groups/invitations/mine`, `GET /api/groups/invitations/token/{token}`, `POST /api/groups/invitations/by-id/{id}/accept`, `POST /api/groups/invitations/by-id/{id}/decline`, and `POST /api/groups/invitations/{token}/decline`
+- [x] Updated `GroupsPage.jsx` with a **Pending Group Invitations** card (`Accept` / `Decline`)
+- [x] Updated `JoinGroupPage.jsx` to preview invitations and require explicit **`Accept & Join`** / **`Decline`** instead of auto-joining
+- [x] Updated `GroupDetailPage.jsx`, `GroupModal.jsx`, and `auth.py` notification links/labels
+- [x] Expanded automated tests (`test_email_invitation_requires_explicit_approval_and_decline`) — verified **21 / 21 passed**
+
 ---
 
 ### Pending / Remaining User-Only Actions (Before 5 Jan / 15 Jan 2027)

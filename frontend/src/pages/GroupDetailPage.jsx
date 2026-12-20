@@ -130,8 +130,8 @@ export default function GroupDetailPage() {
     e.preventDefault();
     if (!memberEmail.trim()) return;
     try {
-      await api.addMember(group.id, { email: memberEmail.trim(), role: 'member' });
-      toast.success('Member added to group.');
+      const res = await api.addMember(group.id, { email: memberEmail.trim(), role: 'member' });
+      toast.success(res.message || 'Invitation sent! They will join after accepting.');
       setMemberEmail('');
       loadAll();
     } catch (err) {
@@ -649,9 +649,12 @@ export default function GroupDetailPage() {
             {canManage ? (
               <>
                 <div className="slate-card p-5">
-                  <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                    <UserPlus className="h-4 w-4 text-emerald-600" /> Add Existing User
+                  <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                    <UserPlus className="h-4 w-4 text-emerald-600" /> Invite Member by Email
                   </h3>
+                  <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                    Sends a pending invitation — the user joins only after they accept it.
+                  </p>
                   <form onSubmit={handleAddMember} className="flex gap-2">
                     <input
                       type="email"
@@ -662,7 +665,7 @@ export default function GroupDetailPage() {
                       required
                     />
                     <button type="submit" className="btn-navy shrink-0">
-                      Add
+                      Send Invite
                     </button>
                   </form>
                 </div>

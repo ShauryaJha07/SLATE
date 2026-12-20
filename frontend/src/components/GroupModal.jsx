@@ -71,8 +71,12 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
           toast.info(
             `Group created! Unregistered emails were skipped (${created.unregistered_emails.join(
               ', '
-            )}) — generate an invitation link inside the group.`,
+            )}) — generate a shareable invitation link inside the group.`,
             'Member note'
+          );
+        } else if (created.invited_emails?.length) {
+          toast.success(
+            `Group "${created.name}" created and invitation(s) sent! Members join after accepting.`
           );
         } else {
           toast.success(`Created group "${created.name}".`);
@@ -159,7 +163,7 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
 
         {!isEdit && (
           <div>
-            <label className="slate-label">Add Existing Members by Email (optional)</label>
+            <label className="slate-label">Invite Members by Email (optional)</label>
             <input
               className="slate-input"
               value={memberEmails}
@@ -167,7 +171,7 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
               placeholder="alex@example.com, priya@example.com"
             />
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Separate multiple emails with commas. You can also share a secure invite link after creation.
+              Separate multiple emails with commas. Registered users receive an invitation and join only after accepting it.
             </p>
           </div>
         )}

@@ -100,8 +100,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
                 group_id=inv.group_id,
                 type="invitation",
                 title="Pending group invitation",
-                message="You have an invitation waiting to join a group on SLATE.",
-                link=f"/groups/{inv.group_id}",
+                message="You have an invitation waiting to join a group on SLATE. Open Groups to accept or decline.",
+                link="/groups",
                 is_read=False,
             )
         )

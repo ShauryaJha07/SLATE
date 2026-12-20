@@ -177,13 +177,316 @@ def list_groups(
     return {"groups": [_serialize_group(db, g, user.id) for g in groups], "total": len(groups)}
 
 
+def _create_email_invitation(
+    db: Session,
+    *,
+    group: Group,
+    inviter: User,
+    target_email: str,
+    target_user: User | None = None,
+    expires_in_hours: int = 168,
+) -> tuple[Invitation, str]:
+    """Create a pending email-locked invitation requiring explicit user approval before joining."""
+    raw_token = generate_invite_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)
+    invite = Invitation(
+        group_id=group.id,
+        invited_by=inviter.id,
+        invited_email=target_email,
+        token_hash=hash_invite_token(raw_token),
+        status="pending",
+        max_uses=1,
+        use_count=0,
+        expires_at=expires_at,
+    )
+    db.add(invite)
+    db.flush()
+
+    if target_user:
+        notify_users(
+            db,
+            user_ids=[target_user.id],
+            group_id=group.id,
+            notif_type="invitation",
+            title=f"Invitation to join {group.name}",
+            message=(
+                f"{inviter.full_name} invited you to join '{group.name}'. "
+                "Open Groups or this invitation to Accept or Decline."
+            ),
+            link=f"/join/{raw_token}",
+            preference_flag="notify_invitations",
+        )
+    return invite, raw_token
+
+
+def _accept_invite_record(db: Session, invite: Invitation, user: User) -> dict:
+    """Validate and accept an Invitation row, adding the user to the group only after approval."""
+    if invite.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invitation is {invite.status}.")
+    if _ensure_utc(invite.expires_at) <= datetime.now(timezone.utc):
+        invite.status = "expired"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation link has expired.")
+    if invite.use_count >= invite.max_uses:
+        invite.status = "accepted"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation link reached max uses.")
+    if invite.invited_email and invite.invited_email != user.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This invitation was addressed to a different email address.",
+        )
+
+    group = db.query(Group).filter(Group.id == invite.group_id).first()
+    if not group:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated group no longer exists.")
+
+    existing = (
+        db.query(GroupMember)
+        .filter(GroupMember.group_id == group.id, GroupMember.user_id == user.id)
+        .first()
+    )
+    if existing:
+        if invite.invited_email == user.email.lower():
+            invite.status = "accepted"
+            db.commit()
+        return {"message": "You are already a member of this group.", "group_id": group.id, "group_name": group.name}
+
+    db.add(GroupMember(group_id=group.id, user_id=user.id, role="member"))
+    invite.use_count += 1
+    invite.accepted_at = datetime.now(timezone.utc)
+    if invite.use_count >= invite.max_uses:
+        invite.status = "accepted"
+
+    log_activity(
+        db,
+        group_id=group.id,
+        actor_id=user.id,
+        event_type="member_joined",
+        summary=f"{user.full_name} accepted the invitation and joined '{group.name}'.",
+        entity_type="member",
+        entity_id=user.id,
+    )
+    notify_group_members(
+        db,
+        group_id=group.id,
+        exclude_user_id=user.id,
+        notif_type="group_activity",
+        title=f"New member in {group.name}",
+        message=f"{user.full_name} accepted your invitation and joined '{group.name}'.",
+        link=f"/groups/{group.id}",
+        preference_flag="notify_invitations",
+    )
+    db.commit()
+    return {"message": f"Joined '{group.name}' successfully.", "group_id": group.id, "group_name": group.name}
+
+
+@router.get("/invitations/mine", dependencies=[Depends(require_scope("read"))])
+def list_my_invitations(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List pending, non-expired group invitations addressed to the authenticated user."""
+    now = datetime.now(timezone.utc)
+    invites = (
+        db.query(Invitation)
+        .filter(Invitation.invited_email == user.email.lower(), Invitation.status == "pending")
+        .order_by(Invitation.created_at.desc())
+        .all()
+    )
+    active = [inv for inv in invites if _ensure_utc(inv.expires_at) > now]
+    group_ids = {inv.group_id for inv in active}
+    inviter_ids = {inv.invited_by for inv in active}
+    groups_map = (
+        {g.id: g for g in db.query(Group).filter(Group.id.in_(group_ids)).all()} if group_ids else {}
+    )
+    inviters_map = (
+        {u.id: u.full_name for u in db.query(User).filter(User.id.in_(inviter_ids)).all()} if inviter_ids else {}
+    )
+    return {
+        "invitations": [
+            {
+                "id": inv.id,
+                "group_id": inv.group_id,
+                "group_name": groups_map[inv.group_id].name if inv.group_id in groups_map else f"Group {inv.group_id}",
+                "group_category": groups_map[inv.group_id].category if inv.group_id in groups_map else "Other",
+                "default_currency": groups_map[inv.group_id].default_currency if inv.group_id in groups_map else "USD",
+                "invited_by_name": inviters_map.get(inv.invited_by, "A SLATE user"),
+                "invited_email": inv.invited_email,
+                "expires_at": inv.expires_at,
+                "created_at": inv.created_at,
+            }
+            for inv in active
+            if inv.group_id in groups_map
+        ],
+        "total": sum(1 for inv in active if inv.group_id in groups_map),
+    }
+
+
+@router.get("/invitations/token/{token}", dependencies=[Depends(require_scope("read"))])
+def preview_invitation_by_token(
+    token: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Preview a group invitation token before the user explicitly accepts or declines it."""
+    token_hash = hash_invite_token(token.strip())
+    invite = db.query(Invitation).filter(Invitation.token_hash == token_hash).first()
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation link is invalid.")
+    if invite.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invitation is {invite.status}.")
+    if _ensure_utc(invite.expires_at) <= datetime.now(timezone.utc):
+        invite.status = "expired"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation link has expired.")
+    if invite.use_count >= invite.max_uses:
+        invite.status = "accepted"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation link reached max uses.")
+    if invite.invited_email and invite.invited_email != user.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This invitation was addressed to a different email address.",
+        )
+
+    group = db.query(Group).filter(Group.id == invite.group_id).first()
+    if not group:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated group no longer exists.")
+    inviter = db.query(User).filter(User.id == invite.invited_by).first()
+    already_member = (
+        db.query(GroupMember)
+        .filter(GroupMember.group_id == group.id, GroupMember.user_id == user.id)
+        .first()
+        is not None
+    )
+    return {
+        "id": invite.id,
+        "group_id": group.id,
+        "group_name": group.name,
+        "group_category": group.category,
+        "default_currency": group.default_currency,
+        "invited_by_name": inviter.full_name if inviter else "A SLATE user",
+        "invited_email": invite.invited_email,
+        "expires_at": invite.expires_at,
+        "already_member": already_member,
+    }
+
+
+@router.post("/invitations/by-id/{invitation_id}/accept", dependencies=[Depends(require_scope("write"))])
+def accept_invitation_by_id(
+    invitation_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Explicitly accept a pending email invitation addressed to the authenticated user."""
+    invite = db.query(Invitation).filter(Invitation.id == invitation_id).first()
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found.")
+    if not invite.invited_email or invite.invited_email != user.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only accept invitations addressed to your own email.",
+        )
+    return _accept_invite_record(db, invite, user)
+
+
+@router.post("/invitations/by-id/{invitation_id}/decline", dependencies=[Depends(require_scope("write"))])
+def decline_invitation_by_id(
+    invitation_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Explicitly decline a pending email invitation addressed to the authenticated user."""
+    invite = db.query(Invitation).filter(Invitation.id == invitation_id).first()
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found.")
+    if not invite.invited_email or invite.invited_email != user.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only decline invitations addressed to your own email.",
+        )
+    if invite.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invitation is already {invite.status}.")
+
+    invite.status = "revoked"
+    group = db.query(Group).filter(Group.id == invite.group_id).first()
+    group_name = group.name if group else f"Group {invite.group_id}"
+    log_activity(
+        db,
+        group_id=invite.group_id,
+        actor_id=user.id,
+        event_type="invitation_declined",
+        summary=f"{user.full_name} declined the invitation to '{group_name}'.",
+        entity_type="invitation",
+        entity_id=invite.id,
+    )
+    notify_users(
+        db,
+        user_ids=[invite.invited_by],
+        exclude_user_id=user.id,
+        group_id=invite.group_id,
+        notif_type="invitation",
+        title=f"Invitation declined ({group_name})",
+        message=f"{user.full_name} declined your invitation to join '{group_name}'.",
+        link=f"/groups/{invite.group_id}",
+        preference_flag="notify_invitations",
+    )
+    db.commit()
+    return {"message": f"Declined invitation to '{group_name}'.", "group_id": invite.group_id}
+
+
+@router.post("/invitations/{token}/decline", dependencies=[Depends(require_scope("write"))])
+def decline_invitation_by_token(
+    token: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Decline a group invitation using its link token."""
+    token_hash = hash_invite_token(token.strip())
+    invite = db.query(Invitation).filter(Invitation.token_hash == token_hash).first()
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation link is invalid.")
+    if invite.invited_email and invite.invited_email != user.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This invitation was addressed to a different email address.",
+        )
+    if invite.status == "pending" and invite.invited_email == user.email.lower():
+        invite.status = "revoked"
+        group = db.query(Group).filter(Group.id == invite.group_id).first()
+        group_name = group.name if group else f"Group {invite.group_id}"
+        log_activity(
+            db,
+            group_id=invite.group_id,
+            actor_id=user.id,
+            event_type="invitation_declined",
+            summary=f"{user.full_name} declined the invitation to '{group_name}'.",
+            entity_type="invitation",
+            entity_id=invite.id,
+        )
+        notify_users(
+            db,
+            user_ids=[invite.invited_by],
+            exclude_user_id=user.id,
+            group_id=invite.group_id,
+            notif_type="invitation",
+            title=f"Invitation declined ({group_name})",
+            message=f"{user.full_name} declined your invitation to join '{group_name}'.",
+            link=f"/groups/{invite.group_id}",
+            preference_flag="notify_invitations",
+        )
+        db.commit()
+    return {"message": "Invitation declined."}
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_scope("write"))])
 def create_group(
     payload: GroupCreateRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Create a new group and optionally add existing registered members by email."""
+    """Create a new group and send pending invitations (requiring acceptance) to listed emails."""
     try:
         currency = normalize_currency(payload.default_currency)
     except MoneyValidationError as exc:
@@ -203,7 +506,7 @@ def create_group(
 
     db.add(GroupMember(group_id=group.id, user_id=user.id, role="owner"))
 
-    added_user_ids: list[int] = []
+    invited_emails: list[str] = []
     unregistered_emails: list[str] = []
     seen_emails = {user.email.lower()}
     for email in payload.member_emails:
@@ -213,8 +516,14 @@ def create_group(
         seen_emails.add(em)
         member_user = db.query(User).filter(User.email == em, User.is_active.is_(True)).first()
         if member_user:
-            db.add(GroupMember(group_id=group.id, user_id=member_user.id, role="member"))
-            added_user_ids.append(member_user.id)
+            _create_email_invitation(
+                db,
+                group=group,
+                inviter=user,
+                target_email=em,
+                target_user=member_user,
+            )
+            invited_emails.append(em)
         else:
             unregistered_emails.append(em)
 
@@ -227,22 +536,21 @@ def create_group(
         entity_type="group",
         entity_id=group.id,
     )
-
-    if added_user_ids:
-        notify_users(
+    if invited_emails:
+        log_activity(
             db,
-            user_ids=added_user_ids,
             group_id=group.id,
-            notif_type="invitation",
-            title=f"Added to {group.name}",
-            message=f"{user.full_name} added you to the group '{group.name}'.",
-            link=f"/groups/{group.id}",
-            preference_flag="notify_invitations",
+            actor_id=user.id,
+            event_type="invitation_created",
+            summary=f"{user.full_name} sent pending invitation(s) to {', '.join(invited_emails)}.",
+            entity_type="invitation",
         )
 
     db.commit()
     db.refresh(group)
     response = _serialize_group(db, group, user.id, include_details=True)
+    if invited_emails:
+        response["invited_emails"] = invited_emails
     if unregistered_emails:
         response["unregistered_emails"] = unregistered_emails
     return response
@@ -323,14 +631,14 @@ def add_member(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Add an existing registered user to a group (owner or admin)."""
+    """Send a pending group invitation to an existing registered user (requires their approval)."""
     group, _membership = require_group_admin(db, group_id, user.id)
     target_email = payload.email.strip().lower()
     target_user = db.query(User).filter(User.email == target_email, User.is_active.is_(True)).first()
     if not target_user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No active SLATE account found for that email. Create an invitation link instead.",
+            detail="No active SLATE account found for that email. Create a shareable invitation link instead.",
         )
 
     existing = (
@@ -344,28 +652,41 @@ def add_member(
             detail="This user is already a member of the group.",
         )
 
-    db.add(GroupMember(group_id=group.id, user_id=target_user.id, role=payload.role))
+    existing_invite = (
+        db.query(Invitation)
+        .filter(
+            Invitation.group_id == group_id,
+            Invitation.invited_email == target_email,
+            Invitation.status == "pending",
+        )
+        .first()
+    )
+    if existing_invite and _ensure_utc(existing_invite.expires_at) > datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A pending invitation has already been sent to this user.",
+        )
+
+    _create_email_invitation(
+        db,
+        group=group,
+        inviter=user,
+        target_email=target_email,
+        target_user=target_user,
+    )
     log_activity(
         db,
         group_id=group.id,
         actor_id=user.id,
-        event_type="member_added",
-        summary=f"{user.full_name} added {target_user.full_name} to '{group.name}'.",
-        entity_type="member",
+        event_type="invitation_created",
+        summary=f"{user.full_name} invited {target_user.full_name} ({target_email}) to '{group.name}'.",
+        entity_type="invitation",
         entity_id=target_user.id,
     )
-    notify_users(
-        db,
-        user_ids=[target_user.id],
-        group_id=group.id,
-        notif_type="invitation",
-        title=f"Added to {group.name}",
-        message=f"{user.full_name} added you to '{group.name}'.",
-        link=f"/groups/{group.id}",
-        preference_flag="notify_invitations",
-    )
     db.commit()
-    return _serialize_group(db, group, user.id, include_details=True)
+    result = _serialize_group(db, group, user.id, include_details=True)
+    result["message"] = f"Invitation sent to {target_user.full_name}. They will join after accepting."
+    return result
 
 
 @router.delete("/{group_id}/members/{member_user_id}", dependencies=[Depends(require_scope("write"))])
@@ -535,61 +856,7 @@ def accept_invitation(
     invite = db.query(Invitation).filter(Invitation.token_hash == token_hash).first()
     if not invite:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation link is invalid.")
-    if invite.status != "pending":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invitation is {invite.status}.")
-    if _ensure_utc(invite.expires_at) <= datetime.now(timezone.utc):
-        invite.status = "expired"
-        db.commit()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation link has expired.")
-    if invite.use_count >= invite.max_uses:
-        invite.status = "accepted"
-        db.commit()
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation link reached max uses.")
-    if invite.invited_email and invite.invited_email != user.email.lower():
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This invitation was addressed to a different email address.",
-        )
-
-    group = db.query(Group).filter(Group.id == invite.group_id).first()
-    if not group:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Associated group no longer exists.")
-
-    existing = (
-        db.query(GroupMember)
-        .filter(GroupMember.group_id == group.id, GroupMember.user_id == user.id)
-        .first()
-    )
-    if existing:
-        return {"message": "You are already a member of this group.", "group_id": group.id, "group_name": group.name}
-
-    db.add(GroupMember(group_id=group.id, user_id=user.id, role="member"))
-    invite.use_count += 1
-    invite.accepted_at = datetime.now(timezone.utc)
-    if invite.use_count >= invite.max_uses:
-        invite.status = "accepted"
-
-    log_activity(
-        db,
-        group_id=group.id,
-        actor_id=user.id,
-        event_type="member_joined",
-        summary=f"{user.full_name} joined '{group.name}' via invitation link.",
-        entity_type="member",
-        entity_id=user.id,
-    )
-    notify_group_members(
-        db,
-        group_id=group.id,
-        exclude_user_id=user.id,
-        notif_type="group_activity",
-        title=f"New member in {group.name}",
-        message=f"{user.full_name} joined '{group.name}'.",
-        link=f"/groups/{group.id}",
-        preference_flag="notify_invitations",
-    )
-    db.commit()
-    return {"message": f"Joined '{group.name}' successfully.", "group_id": group.id, "group_name": group.name}
+    return _accept_invite_record(db, invite, user)
 
 
 @router.get("/{group_id}/activity", dependencies=[Depends(require_scope("read"))])

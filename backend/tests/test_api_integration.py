@@ -75,6 +75,18 @@ def test_groups_expenses_multi_currency_and_isolation(client):
     assert grp_resp.status_code == 201
     gid = grp_resp.json()["id"]
 
+    # Bob and Charlie MUST NOT be added automatically before approving the invitation
+    assert client.get(f"/api/groups/{gid}", headers=bob["headers"]).status_code == 403
+    assert client.get(f"/api/groups/{gid}", headers=charlie["headers"]).status_code == 403
+
+    bob_invs = client.get("/api/groups/invitations/mine", headers=bob["headers"]).json()["invitations"]
+    assert len(bob_invs) == 1
+    assert client.post(f"/api/groups/invitations/by-id/{bob_invs[0]['id']}/accept", headers=bob["headers"]).status_code == 200
+
+    charlie_invs = client.get("/api/groups/invitations/mine", headers=charlie["headers"]).json()["invitations"]
+    assert len(charlie_invs) == 1
+    assert client.post(f"/api/groups/invitations/by-id/{charlie_invs[0]['id']}/accept", headers=charlie["headers"]).status_code == 200
+
     # Outsider Eve MUST be denied access
     assert client.get(f"/api/groups/{gid}", headers=eve["headers"]).status_code == 403
     assert client.get(f"/api/groups/{gid}/balances", headers=eve["headers"]).status_code == 403
@@ -234,9 +246,69 @@ def test_invitation_link_flow(client):
     assert inv.status_code == 201
     token = inv.json()["token"]
 
+    # Previewing the invite token must NOT auto-join the user
+    prev = client.get(f"/api/groups/invitations/token/{token}", headers=joiner["headers"])
+    assert prev.status_code == 200
+    assert prev.json()["already_member"] is False
+    assert client.get(f"/api/groups/{grp['id']}", headers=joiner["headers"]).status_code == 403
+
     acc = client.post(f"/api/groups/invitations/{token}/accept", headers=joiner["headers"])
     assert acc.status_code == 200
     assert client.get(f"/api/groups/{grp['id']}", headers=joiner["headers"]).status_code == 200
+
+
+def test_email_invitation_requires_explicit_approval_and_decline(client):
+    owner = register_and_auth(client, "Owner", "owner_app@slateapp.org")
+    bob = register_and_auth(client, "Bob", "bob_app@slateapp.org")
+    eve = register_and_auth(client, "Eve", "eve_app@slateapp.org")
+
+    grp = client.post(
+        "/api/groups",
+        headers=owner["headers"],
+        json={"name": "Consent Group", "category": "Household", "default_currency": "INR"},
+    ).json()
+    gid = grp["id"]
+
+    # Invite Bob via member invite endpoint -> Bob is NOT added directly
+    inv_resp = client.post(
+        f"/api/groups/{gid}/members",
+        headers=owner["headers"],
+        json={"email": "bob_app@slateapp.org", "role": "member"},
+    )
+    assert inv_resp.status_code == 201
+    assert client.get(f"/api/groups/{gid}", headers=bob["headers"]).status_code == 403
+
+    # Duplicate pending invite blocked
+    dup_resp = client.post(
+        f"/api/groups/{gid}/members",
+        headers=owner["headers"],
+        json={"email": "bob_app@slateapp.org", "role": "member"},
+    )
+    assert dup_resp.status_code == 409
+
+    bob_invs = client.get("/api/groups/invitations/mine", headers=bob["headers"]).json()["invitations"]
+    assert len(bob_invs) == 1
+    inv_id = bob_invs[0]["id"]
+
+    # Eve cannot accept or decline Bob's invitation
+    assert client.post(f"/api/groups/invitations/by-id/{inv_id}/accept", headers=eve["headers"]).status_code == 403
+    assert client.post(f"/api/groups/invitations/by-id/{inv_id}/decline", headers=eve["headers"]).status_code == 403
+
+    # Bob declines -> still NOT a member and pending list cleared
+    dec = client.post(f"/api/groups/invitations/by-id/{inv_id}/decline", headers=bob["headers"])
+    assert dec.status_code == 200
+    assert client.get(f"/api/groups/{gid}", headers=bob["headers"]).status_code == 403
+    assert client.get("/api/groups/invitations/mine", headers=bob["headers"]).json()["invitations"] == []
+
+    # Owner invites Bob again -> Bob accepts -> now Bob is a member
+    assert client.post(
+        f"/api/groups/{gid}/members",
+        headers=owner["headers"],
+        json={"email": "bob_app@slateapp.org", "role": "member"},
+    ).status_code == 201
+    inv_id2 = client.get("/api/groups/invitations/mine", headers=bob["headers"]).json()["invitations"][0]["id"]
+    assert client.post(f"/api/groups/invitations/by-id/{inv_id2}/accept", headers=bob["headers"]).status_code == 200
+    assert client.get(f"/api/groups/{gid}", headers=bob["headers"]).status_code == 200
 
 
 def test_currency_endpoint_offline_never_invents_rates(client):
