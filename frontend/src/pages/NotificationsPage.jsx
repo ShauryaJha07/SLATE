@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import Layout from '../components/Layout';
 import EmptyState from '../components/EmptyState';
+import PendingInvitationsCard from '../components/PendingInvitationsCard';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -78,6 +79,10 @@ export default function NotificationsPage() {
         </div>
       }
     >
+      <div className="mb-5">
+        <PendingInvitationsCard onChanged={load} compact />
+      </div>
+
       {loading ? (
         <div className="slate-card h-40 animate-pulse" />
       ) : items.length === 0 ? (

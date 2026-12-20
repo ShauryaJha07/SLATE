@@ -47,11 +47,16 @@ export default function Layout({ children, title, subtitle, actions }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [inviteCount, setInviteCount] = useState(0);
 
   const refreshUnread = useCallback(() => {
     api
       .listNotifications(true)
       .then((res) => setUnreadCount(res.unread_count || 0))
+      .catch(() => {});
+    api
+      .listMyInvitations()
+      .then((res) => setInviteCount(res.total || 0))
       .catch(() => {});
   }, []);
 
@@ -102,6 +107,14 @@ export default function Layout({ children, title, subtitle, actions }) {
         {item.to === '/notifications' && unreadCount > 0 && (
           <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
             {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+        {item.to === '/groups' && inviteCount > 0 && (
+          <span
+            className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white"
+            title={`${inviteCount} pending group invitation(s)`}
+          >
+            {inviteCount}
           </span>
         )}
       </NavLink>

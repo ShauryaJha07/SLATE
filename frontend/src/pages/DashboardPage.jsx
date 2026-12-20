@@ -27,6 +27,7 @@ import StatCard from '../components/StatCard';
 import EmptyState from '../components/EmptyState';
 import GroupModal from '../components/GroupModal';
 import ExpenseModal from '../components/ExpenseModal';
+import PendingInvitationsCard from '../components/PendingInvitationsCard';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { CHART_COLORS } from '../lib/constants';
@@ -117,6 +118,8 @@ export default function DashboardPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          <PendingInvitationsCard onChanged={() => loadData(selectedCurrency)} compact />
+
           {/* Primary Financial KPIs */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
