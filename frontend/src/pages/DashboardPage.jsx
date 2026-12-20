@@ -334,6 +334,39 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {/* Group-wise Expense Overview */}
+              {summary?.group_overview?.length > 0 && (
+                <div className="slate-card p-5">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      Group-wise Expense Overview ({activeCur})
+                    </h2>
+                    <Link
+                      to="/analytics"
+                      className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                    >
+                      Full analytics
+                    </Link>
+                  </div>
+                  <div className="h-56">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={summary.group_overview} layout="vertical">
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                        <XAxis type="number" tick={{ fontSize: 12, fill: '#64748B' }} />
+                        <YAxis
+                          dataKey="group_name"
+                          type="category"
+                          width={140}
+                          tick={{ fontSize: 12, fill: '#64748B' }}
+                        />
+                        <Tooltip formatter={(val) => [formatCurrency(val, activeCur), 'Total Spent']} />
+                        <Bar dataKey="amount" fill="#0F1F38" radius={[0, 8, 8, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
               {/* Group overview + recent expenses + activity */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="slate-card p-5 lg:col-span-7">

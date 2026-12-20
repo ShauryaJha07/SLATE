@@ -62,16 +62,16 @@ Overall Rating (1-5):
 
 | # | Requirement | Status | Notes |
 | --- | --- | --- | --- |
-| 1 | Application is fully functional | **Partial (Backend verified)** | Backend API & DB fully verified; live browser QA pending local Rollup policy or Vercel build |
+| 1 | Application is fully functional | **Verified locally** | Backend API, DB, live Gemini AI, live FX, and Vite React frontend verified locally |
 | 2 | Application is deployed and accessible | **Pending** | Blueprints ready (`vercel.json`, `render.yaml`, `Dockerfile`); deployment not yet run |
-| 3 | Direct Gemini or Grok API integration works | **Pending live key** | Direct Gemini backend code & `503` fallback tested; needs real `GEMINI_API_KEY` test |
-| 4 | External API endpoints work correctly | **Verified (14/14 tests)** | 37 endpoints verified via OpenAPI and pytest integration suite |
-| 5 | API key authentication works | **Verified** | Creation, one-time display, HMAC hashing, `read`/`write` scopes, revocation tested |
-| 6 | API documentation is available | **Verified** | Interactive Swagger/OpenAPI at `/docs` + developer examples in `README.md` |
-| 7 | Source code is organised | **Verified** | Clean `backend/` and `frontend/` separation + `docs/` |
-| 8 | `README.md` contains necessary instructions | **Verified** | Setup, env vars, migrations, tests, AI, FX, API, deployment |
-| 9 | Sensitive credentials are not included in repo | **Verified** | `.env`, `.dev_secret_key`, `*.db`, `data/`, `.venv/`, `node_modules/` in `.gitignore` |
-| 10 | Application has undergone testing and debugging | **Backend Verified** | 14/14 pytest passed; frontend browser E2E pending after build/deploy |
+| 3 | Direct Gemini or Grok API integration works | **Verified live** | Official `google-genai` SDK (`v1beta`, `gemini-3.5-flash-lite`) verified live with backend-only `GEMINI_API_KEY` |
+| 4 | External API endpoints work correctly | **Verified (20/20 tests)** | 37 endpoints verified via OpenAPI, pytest suite, and live HTTP probes |
+| 5 | API key authentication works | **Verified** | Creation, one-time display, HMAC hashing, `read`/`write` scopes, revocation, cURL/JS/Python snippets |
+| 6 | API documentation is available | **Verified** | Interactive Swagger/OpenAPI at `/docs` + developer examples in `README.md` & `ApiKeysPage.jsx` |
+| 7 | Source code is organised | **Verified** | Clean `backend/`, `frontend/`, and `docs/` separation; single authoritative DB path |
+| 8 | `README.md` contains necessary instructions | **Verified** | Setup, env vars, migrations, tests, Gemini SDK, FX, API, deployment, academic docs |
+| 9 | Sensitive credentials are not included in repo | **Verified** | `.env`, `.dev_secret_key`, `*.db`, `data/`, `backend/data/`, `.venv/`, `node_modules/` in `.gitignore` |
+| 10 | Application has undergone testing and debugging | **Verified locally** | 20/20 pytest passed, `vite build` clean (2,049 modules), live Gemini + live FX verified |
 | 11 | Faculty feedback has been incorporated | **Pending** | Target review deadline: **5 January 2027** |
 | 12 | Final source code ready after faculty approval | **Pending** | Target repo: `https://github.com/kamathn-blr/GenAI-CIA2-3-2026Batch.git` (**do NOT push before approval**) |
 | 13 | One-page handwritten project report prepared separately | **Pending** | Concise outline ready in `docs/ONE_PAGE_REPORT_OUTLINE.md` for manual handwriting |

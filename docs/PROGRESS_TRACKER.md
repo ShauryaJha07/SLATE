@@ -51,25 +51,43 @@
 | BUG-003 | 5 integration tests returned `422` during registration | `email-validator` rejects RFC-reserved `.test` domains used in test fixtures | Updated test email addresses to valid non-reserved domains (`.org`) | Resolved |
 | BUG-004 | Starlette deprecation warning on `HTTP_422_UNPROCESSABLE_ENTITY` | Deprecated constant name in newer Starlette | Updated `backend/app/main.py` to `HTTP_422_UNPROCESSABLE_CONTENT` | Resolved |
 | BUG-005 | Windows `npm run build` blocked loading Rollup native binary | OS Application Control policy blocked `@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node` | Switched Rollup dependency to its official pure-WebAssembly build (`@rollup/wasm-node`) in `frontend/package.json`; `vite build` (`2049 modules`, `2.66s`) and `vite dev` now run cleanly | Resolved |
+| BUG-006 | Gemini `AQ.` 53-char key returned `401` and `gemini-2.5-flash` returned `404` | New Google AI Studio `AQ.` auth keys require official `google-genai` SDK with `api_version="v1beta"`, and `gemini-2.5-flash` is retired for new keys | Migrated `ai_service.py` to official `google-genai` SDK (`api_version="v1beta"`), updated default model to `gemini-3.5-flash-lite`, verified live response | Resolved |
+| BUG-007 | Running `uvicorn` from repo root created an empty `E:\SLATE\data\slate.db` | Relative `sqlite:///./data/slate.db` resolved against cwd instead of `backend/` | Updated `get_normalized_database_url()` in `config.py` to resolve relative SQLite paths against `BASE_DIR`, removed empty root `data/` folder, added `data/` to `.gitignore` | Resolved |
 
-#### Automated Testing Results (20 December 2026)
+#### Automated Testing Results (Iteration 2 — 20 December 2026)
 - **Command:** `E:\SLATE\backend\.venv\Scripts\python.exe -m pytest E:\SLATE\backend\tests -v`
-- **Result:** **14 passed, 0 failed** (`6.55s`)
+- **Result:** **20 passed, 0 failed** (`1.99s`)
   - `test_financial_engine.py`: 8/8 passed (minor units, `JPY`/`KWD`, FX math, 5 split methods, cyclic debt simplification)
   - `test_api_integration.py`: 6/6 passed (auth lifecycle, group isolation, multi-currency FX fallback, settlement lifecycle + duplicate guard, API key scopes/revocation, unconfigured Gemini `503`, invite links)
+  - `test_edge_cases.py`: 6/6 passed (odd rounding across `USD`/`JPY`/`KWD`, preview-split + edit/delete perms + unsettled removal guard, invite revocation + search privacy, AI privacy isolation + mocked SDK flow, sliding-window rate limiter, SQLite path normalization)
+- **Frontend Production Build:** `npm --prefix E:\SLATE\frontend run build` → **2,049 modules transformed, built in 3.99s** (0 errors).
+- **Live Integrations Verified:**
+  - `SLATE AI` (`google-genai` SDK, `v1beta`, `gemini-3.5-flash-lite`): **Live response verified**
+  - Currency FX (`open.er-api.com`): **HTTP 200 verified** (`40` currencies, `100 USD -> 9266.82 INR`)
+  - Backend `/api/health`: **OK** (`127.0.0.1:8000`)
 - **Database Migration:** `python -m alembic upgrade head` succeeded (`0001_initial_schema`).
 - **OpenAPI Generation:** 37 endpoints verified cleanly.
-- **Frontend Static Audit:** 35 `.js/.jsx` files checked, 0 missing relative imports, 0 legacy brand strings.
+
+### Iteration 2 — Gap Closure & UI Polish (20 December 2026)
+- [x] Fixed split SQLite path bug (`BUG-007`) so backend always uses `backend/data/slate.db`
+- [x] Added **Group-wise Expense Overview** bar chart on `DashboardPage.jsx`
+- [x] Added **Settlement Trends** chart (`completed` vs `pending`) and **Live Reference Rates** table with Refresh button on `AnalyticsPage.jsx`
+- [x] Added **Sort**, **Paid By Member**, **Date From/To**, **Min/Max Amount**, and **Reset Filters** controls on `ExpensesPage.jsx`
+- [x] Added **Active Pending Invitations** list + **Revoke** button on `GroupDetailPage.jsx`
+- [x] Added **cURL / JavaScript / Python** tabbed developer snippets with Copy button on `ApiKeysPage.jsx`
+- [x] Added live notification badge refresh across route changes and mark-read actions (`Layout.jsx` + `NotificationsPage.jsx`)
+- [x] Verified **SLATE AI** end-to-end live response using `google-genai` (`v1beta`, `gemini-3.5-flash-lite`)
 
 ---
 
-### Pending / Planned for Iteration 2 (Before 5 January 2027 Faculty Review)
-- [ ] Configure real `GEMINI_API_KEY` in `backend/.env` and verify live end-to-end **SLATE AI** answers on real user expenses.
-- [ ] Test live external exchange-rate API conversion (`GET /api/currencies/rates?base=USD`) with network access.
-- [ ] Resolve/accommodate frontend build check (build via Vercel Linux CI or after permitting Rollup addon locally) and perform full browser QA walkthrough.
-- [ ] Deploy backend + PostgreSQL on Render (using `render.yaml`) and frontend on Vercel.
-- [ ] Smoke-test live deployed URLs (auth, group, 5 splits, settlements, `SLATE AI`, `X-API-Key`, Swagger `/docs`).
-- [ ] Complete at least one peer review testing cycle and log bugs/usability suggestions below.
+### Pending / Remaining User-Only Actions (Before 5 Jan / 15 Jan 2027)
+- [ ] Commit & push Iteration 2 updates to your personal GitHub repo (`https://github.com/ShauryaJha07/SLATE`).
+- [ ] Deploy backend + PostgreSQL on Render (`render.yaml`) and frontend on Vercel (`VITE_API_BASE_URL`). *(Note: do **not** reuse the local dev `SECRET_KEY` visible in an earlier screenshot — Render auto-generates a new one.)*
+- [ ] Smoke-test live deployed URLs (auth, groups, 5 splits, settlements, `SLATE AI`, `X-API-Key`, Swagger `/docs`).
+- [ ] Complete faculty review (deadline: **5 January 2027**) and log feedback below.
+- [ ] Complete at least one peer review cycle and log bugs/usability suggestions below.
+- [ ] Write the required **one-page handwritten report** manually using `docs/ONE_PAGE_REPORT_OUTLINE.md`.
+- [ ] Submit final approved source code to `https://github.com/kamathn-blr/GenAI-CIA2-3-2026Batch.git` (**only after faculty approval**, deadline **15 January 2027**).
 
 ---
 

@@ -174,6 +174,16 @@ export default function GroupDetailPage() {
     setTimeout(() => setCopiedInvite(false), 2000);
   };
 
+  const handleRevokeInvite = async (invitationId) => {
+    try {
+      await api.revokeInvitation(group.id, invitationId);
+      toast.info('Invitation link revoked.');
+      loadAll();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
   const handleCompleteSettlement = async (id) => {
     try {
       await api.completeSettlement(id);
@@ -688,6 +698,38 @@ export default function GroupDetailPage() {
                         <button type="button" onClick={copyInvite} className="btn-secondary px-2.5 py-1.5">
                           {copiedInvite ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                         </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {group.pending_invitations?.length > 0 && (
+                    <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Active Pending Invitations ({group.pending_invitations.length})
+                      </p>
+                      <div className="space-y-2">
+                        {group.pending_invitations.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                                {inv.invited_email || 'Shareable link'}
+                              </p>
+                              <p className="text-slate-400">
+                                Uses: {inv.use_count}/{inv.max_uses} · Expires {formatDate(inv.expires_at, tz)}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeInvite(inv.id)}
+                              className="shrink-0 rounded-lg px-2 py-1 font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/15"
+                            >
+                              Revoke
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}

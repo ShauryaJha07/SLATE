@@ -13,7 +13,6 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-import httpx
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -221,7 +220,8 @@ def ask_slate_ai(
     settings = get_settings()
     context = build_verified_user_context(db, user, group_id=group_id)
 
-    if not settings.gemini_api_key.strip():
+    api_key = settings.resolved_gemini_api_key()
+    if not api_key:
         raise AiServiceError(
             "SLATE AI is not yet configured with a GEMINI_API_KEY on the backend. "
             "Add GEMINI_API_KEY to backend/.env to enable live Gemini responses.",
@@ -229,94 +229,104 @@ def ask_slate_ai(
             context_summary=context,
         )
 
-    model = settings.gemini_model.strip() or "gemini-2.5-flash"
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    model = settings.gemini_model.strip() or "gemini-3.5-flash-lite"
 
-    contents: list[dict[str, Any]] = []
+    try:
+        from google import genai
+        from google.genai import errors as genai_errors
+        from google.genai import types as genai_types
+    except ImportError as exc:
+        raise AiServiceError(
+            "google-genai SDK is not installed on the backend. Run: pip install google-genai",
+            status_code=503,
+            context_summary=context,
+        ) from exc
+
+    contents: list[Any] = []
     if history:
         for msg in history[-6:]:
             role = "user" if msg.get("role") == "user" else "model"
             text = (msg.get("content") or "").strip()
             if text:
-                contents.append({"role": role, "parts": [{"text": text[:2000]}]})
+                contents.append(
+                    genai_types.Content(
+                        role=role,
+                        parts=[genai_types.Part.from_text(text=text[:2000])],
+                    )
+                )
 
     context_block = json.dumps(context, indent=2)
     contents.append(
-        {
-            "role": "user",
-            "parts": [
-                {
-                    "text": (
+        genai_types.Content(
+            role="user",
+            parts=[
+                genai_types.Part.from_text(
+                    text=(
                         "VERIFIED SLATE BACKEND DATA (STRICTLY AUTHORITATIVE, JSON):\n"
                         f"```json\n{context_block}\n```\n\n"
                         f"USER QUESTION:\n{question.strip()}"
                     )
-                }
+                )
             ],
-        }
+        )
     )
 
-    payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.25,
-            "maxOutputTokens": 1024,
-        },
-    }
-
     try:
-        with httpx.Client(timeout=settings.gemini_timeout_seconds) as client:
-            resp = client.post(
-                endpoint,
-                headers={
-                    "x-goog-api-key": settings.gemini_api_key.strip(),
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-    except httpx.TimeoutException as exc:
+        client = genai.Client(
+            api_key=api_key,
+            http_options=genai_types.HttpOptions(
+                api_version="v1beta",
+                timeout=int(settings.gemini_timeout_seconds * 1000),
+            ),
+        )
+        response = client.models.generate_content(
+            model=model,
+            contents=contents,
+            config=genai_types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                temperature=0.25,
+                max_output_tokens=1024,
+            ),
+        )
+        answer = (response.text or "").strip()
+        if not answer:
+            raise ValueError("Empty text response from Gemini")
+    except genai_errors.APIError as exc:
+        code = getattr(exc, "code", 502) or 502
+        if code == 429:
+            raise AiServiceError(
+                "Gemini API rate limit reached. Please wait a moment and try again.",
+                status_code=429,
+                context_summary=context,
+            ) from exc
+        if code in (401, 403):
+            raise AiServiceError(
+                "Gemini API rejected the configured backend API key. Verify GEMINI_API_KEY in backend/.env.",
+                status_code=502,
+                context_summary=context,
+            ) from exc
+        if code == 404:
+            raise AiServiceError(
+                f"Configured Gemini model '{model}' is unavailable for this key. Update GEMINI_MODEL in backend/.env.",
+                status_code=502,
+                context_summary=context,
+            ) from exc
+        raise AiServiceError(
+            f"Gemini API returned error HTTP {code}. Please try again.",
+            status_code=502,
+            context_summary=context,
+        ) from exc
+    except AiServiceError:
+        raise
+    except TimeoutError as exc:
         raise AiServiceError(
             "SLATE AI timed out waiting for the Gemini API. Please try again shortly.",
             status_code=504,
             context_summary=context,
         ) from exc
-    except httpx.HTTPError as exc:
-        raise AiServiceError(
-            f"Could not reach Google Gemini API ({exc.__class__.__name__}).",
-            status_code=502,
-            context_summary=context,
-        ) from exc
-
-    if resp.status_code == 429:
-        raise AiServiceError(
-            "Gemini API rate limit reached. Please wait a moment and try again.",
-            status_code=429,
-            context_summary=context,
-        )
-    if resp.status_code in (401, 403):
-        raise AiServiceError(
-            "Gemini API rejected the configured backend API key. Verify GEMINI_API_KEY in backend/.env.",
-            status_code=502,
-            context_summary=context,
-        )
-    if resp.status_code >= 400:
-        raise AiServiceError(
-            f"Gemini API returned error HTTP {resp.status_code}. Please try again.",
-            status_code=502,
-            context_summary=context,
-        )
-
-    try:
-        data = resp.json()
-        candidates = data.get("candidates") or []
-        parts = candidates[0]["content"]["parts"]
-        answer = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
-        if not answer:
-            raise ValueError("Empty text response from Gemini")
     except Exception as exc:
         raise AiServiceError(
-            "Gemini API returned an unexpected response structure.",
+            f"Could not complete Google Gemini API request ({exc.__class__.__name__}).",
             status_code=502,
             context_summary=context,
         ) from exc

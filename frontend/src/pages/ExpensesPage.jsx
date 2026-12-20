@@ -26,9 +26,40 @@ export default function ExpensesPage() {
     group_id: '',
     category: '',
     currency: '',
+    paid_by_id: '',
+    date_from: '',
+    date_to: '',
+    min_amount: '',
+    max_amount: '',
     sort_by: 'expense_date',
     sort_dir: 'desc',
   });
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+
+  const uniqueMembers = React.useMemo(() => {
+    const map = new Map();
+    groups.forEach((g) => {
+      (g.members || []).forEach((m) => {
+        if (!map.has(m.user_id)) map.set(m.user_id, m.full_name);
+      });
+    });
+    return Array.from(map.entries()).map(([id, full_name]) => ({ id, full_name }));
+  }, [groups]);
+
+  const resetFilters = () =>
+    setFilters({
+      search: '',
+      group_id: '',
+      category: '',
+      currency: '',
+      paid_by_id: '',
+      date_from: '',
+      date_to: '',
+      min_amount: '',
+      max_amount: '',
+      sort_by: 'expense_date',
+      sort_dir: 'desc',
+    });
 
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -113,52 +144,148 @@ export default function ExpensesPage() {
       }
     >
       {/* Filters */}
-      <div className="slate-card mb-6 grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="relative lg:col-span-2">
-          <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-          <input
-            className="slate-input pl-10"
-            placeholder="Search title, description, or notes..."
-            value={filters.search}
-            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-          />
+      <div className="slate-card mb-6 space-y-3 p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="relative lg:col-span-2">
+            <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+            <input
+              className="slate-input pl-10"
+              placeholder="Search title, description, or notes..."
+              value={filters.search}
+              onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+            />
+          </div>
+          <select
+            className="slate-input"
+            value={filters.group_id}
+            onChange={(e) => setFilters((f) => ({ ...f, group_id: e.target.value }))}
+          >
+            <option value="">All Groups</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className="slate-input"
+            value={filters.category}
+            onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
+          >
+            <option value="">All Categories</option>
+            {EXPENSE_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            className="slate-input"
+            value={filters.currency}
+            onChange={(e) => setFilters((f) => ({ ...f, currency: e.target.value }))}
+          >
+            <option value="">All Currencies</option>
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code}
+              </option>
+            ))}
+          </select>
+          <select
+            className="slate-input"
+            value={`${filters.sort_by}:${filters.sort_dir}`}
+            onChange={(e) => {
+              const [sort_by, sort_dir] = e.target.value.split(':');
+              setFilters((f) => ({ ...f, sort_by, sort_dir }));
+            }}
+            aria-label="Sort expenses"
+          >
+            <option value="expense_date:desc">Newest first</option>
+            <option value="expense_date:asc">Oldest first</option>
+            <option value="amount_minor:desc">Highest amount</option>
+            <option value="amount_minor:asc">Lowest amount</option>
+            <option value="title:asc">Title (A–Z)</option>
+          </select>
         </div>
-        <select
-          className="slate-input"
-          value={filters.group_id}
-          onChange={(e) => setFilters((f) => ({ ...f, group_id: e.target.value }))}
-        >
-          <option value="">All Groups</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="slate-input"
-          value={filters.category}
-          onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
-        >
-          <option value="">All Categories</option>
-          {EXPENSE_CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
-          className="slate-input"
-          value={filters.currency}
-          onChange={(e) => setFilters((f) => ({ ...f, currency: e.target.value }))}
-        >
-          <option value="">All Currencies</option>
-          {CURRENCIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.code}
-            </option>
-          ))}
-        </select>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters((v) => !v)}
+            className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+          >
+            {showAdvancedFilters ? 'Hide advanced filters' : 'Show date, member & amount filters'}
+          </button>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+          >
+            Reset all filters
+          </button>
+        </div>
+
+        {showAdvancedFilters && (
+          <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-5 dark:border-slate-800">
+            <div>
+              <label className="slate-label">Paid By Member</label>
+              <select
+                className="slate-input"
+                value={filters.paid_by_id}
+                onChange={(e) => setFilters((f) => ({ ...f, paid_by_id: e.target.value }))}
+              >
+                <option value="">Anyone</option>
+                {uniqueMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="slate-label">Date From</label>
+              <input
+                type="date"
+                className="slate-input"
+                value={filters.date_from}
+                onChange={(e) => setFilters((f) => ({ ...f, date_from: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="slate-label">Date To</label>
+              <input
+                type="date"
+                className="slate-input"
+                value={filters.date_to}
+                onChange={(e) => setFilters((f) => ({ ...f, date_to: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="slate-label">Min Amount</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="slate-input tabular-nums"
+                placeholder="0.00"
+                value={filters.min_amount}
+                onChange={(e) => setFilters((f) => ({ ...f, min_amount: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="slate-label">Max Amount</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="slate-input tabular-nums"
+                placeholder="No limit"
+                value={filters.max_amount}
+                onChange={(e) => setFilters((f) => ({ ...f, max_amount: e.target.value }))}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {loading ? (

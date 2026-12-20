@@ -113,7 +113,7 @@ export default function AssistantPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 text-xs dark:border-slate-800">
           <span className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
             <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            {status?.provider || 'Google Gemini API'} · {status?.model || 'gemini-2.5-flash'}
+            {status?.provider || 'Google Gemini API'} · {status?.model || 'gemini-3.5-flash-lite'}
           </span>
           <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
             <ShieldCheck className="h-4 w-4" /> Backend-only API key · Verified data context

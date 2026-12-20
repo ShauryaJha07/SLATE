@@ -38,6 +38,7 @@ export default function NotificationsPage() {
   const markRead = async (id) => {
     try {
       await api.markNotificationRead(id);
+      window.dispatchEvent(new Event('slate:notifications-updated'));
       load();
     } catch (err) {
       toast.error(err.message);
@@ -47,6 +48,7 @@ export default function NotificationsPage() {
   const markAll = async () => {
     try {
       await api.markAllNotificationsRead();
+      window.dispatchEvent(new Event('slate:notifications-updated'));
       toast.success('All notifications marked as read.');
       load();
     } catch (err) {

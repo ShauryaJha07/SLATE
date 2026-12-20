@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   BarChart3,
@@ -43,22 +43,26 @@ export default function Layout({ children, title, subtitle, actions }) {
   const { user, logout } = useAuth();
   const { isDark, toggle } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  useEffect(() => {
-    let active = true;
+  const refreshUnread = useCallback(() => {
     api
       .listNotifications(true)
-      .then((res) => {
-        if (active) setUnreadCount(res.unread_count || 0);
-      })
+      .then((res) => setUnreadCount(res.unread_count || 0))
       .catch(() => {});
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    refreshUnread();
+  }, [location.pathname, refreshUnread]);
+
+  useEffect(() => {
+    window.addEventListener('slate:notifications-updated', refreshUnread);
+    return () => window.removeEventListener('slate:notifications-updated', refreshUnread);
+  }, [refreshUnread]);
 
   useEffect(() => {
     const onKey = (e) => {

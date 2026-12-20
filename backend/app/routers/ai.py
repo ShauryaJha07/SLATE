@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/ai", tags=["SLATE AI"])
 def ai_status():
     """Report whether backend Gemini AI integration is configured (never exposes secrets)."""
     settings = get_settings()
-    configured = bool(settings.gemini_api_key.strip())
+    configured = bool(settings.resolved_gemini_api_key())
     return {
         "configured": configured,
         "provider": "Google Gemini API",

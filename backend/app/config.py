@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from dotenv import dotenv_values
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,7 +46,7 @@ class Settings(BaseSettings):
 
     # Google Gemini AI (Backend only)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 30.0
 
     # Currency Exchange Rate API
@@ -72,7 +73,21 @@ class Settings(BaseSettings):
             return "postgresql+psycopg://" + url[len("postgres://") :]
         if url.startswith("postgresql://") and "+psycopg" not in url and "+asyncpg" not in url:
             return "postgresql+psycopg://" + url[len("postgresql://") :]
+        if url.startswith("sqlite:///./") or url.startswith("sqlite:///.\\"):
+            rel_path = url[len("sqlite:///./") :].replace("\\", "/")
+            abs_path = (BASE_DIR / rel_path).resolve()
+            return f"sqlite:///{abs_path.as_posix()}"
         return url
+
+    def resolved_gemini_api_key(self) -> str:
+        """Return GEMINI_API_KEY, preferring backend/.env in local development over stale OS env vars."""
+        if self.environment.lower() == "development":
+            env_file = BASE_DIR / ".env"
+            if env_file.exists():
+                file_key = (dotenv_values(env_file).get("GEMINI_API_KEY") or "").strip()
+                if file_key:
+                    return file_key
+        return self.gemini_api_key.strip()
 
     def resolved_secret_key(self) -> str:
         if self.secret_key and self.secret_key != "replace-with-a-long-random-secret-key-min-32-chars":

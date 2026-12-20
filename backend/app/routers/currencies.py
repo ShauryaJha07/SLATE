@@ -60,6 +60,7 @@ def get_rates(
         "fetched_at": snapshot.fetched_at.isoformat(),
         "cached": snapshot.cached,
         "rates": filtered,
+        "total": len(filtered),
     }
 
 

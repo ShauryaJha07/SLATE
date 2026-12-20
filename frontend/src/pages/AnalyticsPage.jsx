@@ -36,6 +36,28 @@ export default function AnalyticsPage() {
   const [fxError, setFxError] = useState('');
   const [fxLoading, setFxLoading] = useState(false);
 
+  const [ratesTable, setRatesTable] = useState(null);
+  const [ratesError, setRatesError] = useState('');
+  const [ratesLoading, setRatesLoading] = useState(false);
+
+  const loadRatesTable = (base = user?.preferred_currency || 'USD', force = false) => {
+    setRatesLoading(true);
+    setRatesError('');
+    api
+      .getRates(base, force)
+      .then((res) => setRatesTable(res))
+      .catch((err) => {
+        setRatesTable(null);
+        setRatesError(err.message || 'Live rates unavailable.');
+      })
+      .finally(() => setRatesLoading(false));
+  };
+
+  useEffect(() => {
+    loadRatesTable(fxFrom, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     setLoading(true);
     api
@@ -141,6 +163,49 @@ export default function AnalyticsPage() {
             </span>
           </div>
         )}
+
+        {/* Compact live rates reference */}
+        <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Live Reference Rates (Base: {ratesTable?.base || fxFrom})
+              {ratesTable && (
+                <span className="ml-2 font-normal normal-case text-slate-400">
+                  {ratesTable.provider} · {ratesTable.cached ? 'Cached' : 'Live'} ·{' '}
+                  {formatDateTime(ratesTable.fetched_at, tz)}
+                </span>
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => loadRatesTable(fxFrom, true)}
+              disabled={ratesLoading}
+              className="btn-secondary px-2.5 py-1 text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${ratesLoading ? 'animate-spin' : ''}`} />
+              Refresh Rates
+            </button>
+          </div>
+          {ratesError ? (
+            <p className="text-xs text-amber-700 dark:text-amber-300">{ratesError}</p>
+          ) : ratesTable?.rates ? (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {['USD', 'EUR', 'GBP', 'INR', 'JPY', 'AUD', 'CAD', 'CHF', 'SGD', 'AED']
+                .filter((code) => ratesTable.rates[code] !== undefined)
+                .map((code) => (
+                  <div
+                    key={code}
+                    className="rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-navy-950"
+                  >
+                    <span className="font-bold text-slate-700 dark:text-slate-200">{code}</span>
+                    <span className="tabular-nums ml-1.5 text-slate-500 dark:text-slate-400">
+                      {Number(ratesTable.rates[code]).toFixed(code === 'JPY' ? 2 : 4)}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {loading ? (
@@ -232,6 +297,27 @@ export default function AnalyticsPage() {
               </ResponsiveContainer>
             </div>
           </div>
+
+          {data?.settlement_trends?.length > 0 && (
+            <div className="slate-card p-5 lg:col-span-2">
+              <h3 className="mb-4 text-base font-bold text-slate-900 dark:text-white">
+                Settlement Trends ({activeCur})
+              </h3>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.settlement_trends}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                    <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} />
+                    <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
+                    <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
+                    <Legend />
+                    <Bar dataKey="completed" name="Completed" fill="#059669" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="pending" name="Pending" fill="#D97706" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </Layout>

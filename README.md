@@ -35,7 +35,7 @@ SLATE is a global, multi-currency SaaS platform for tracking shared expenses, co
 | Frontend | React 18, Vite 6, Tailwind CSS 3, React Router 6, Lucide React, Recharts |
 | Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic |
 | Database | SQLite (local development) · PostgreSQL (production via `psycopg`) |
-| AI | Google Gemini REST API (`gemini-2.5-flash` configurable, backend-only) |
+| AI | Google Gemini API via official `google-genai` SDK (`v1beta`, `gemini-3.5-flash-lite` default, backend-only) |
 | FX Rates | `open.er-api.com` (default, free) · `frankfurter.app` · `exchangerate-api.com` |
 | Auth | stdlib `scrypt` password hashing, `PyJWT` (HS256), HMAC-SHA256 API keys |
 | Testing | `pytest` + FastAPI `TestClient` |
@@ -98,7 +98,8 @@ Copy-Item frontend\.env.example frontend\.env
 
 Edit `backend/.env` and set:
 - `SECRET_KEY`: A strong random string (min 32 characters).
-- `GEMINI_API_KEY`: Your Google Gemini API key from Google AI Studio *(optional for local dev; required for live SLATE AI responses)*.
+- `GEMINI_API_KEY`: Your Google Gemini API key from Google AI Studio *(backend-only; supports both standard `AIza...` and new `AQ.` auth keys via official `google-genai` SDK using `v1beta`)*
+- `GEMINI_MODEL`: Defaults to `gemini-3.5-flash-lite` *(configurable)*
 - `EXCHANGE_RATE_PROVIDER`: `open_er_api` (default, no key required), `frankfurter`, or `exchangerate_api` (requires `EXCHANGE_RATE_API_KEY`).
 
 ### 2. Backend Setup (FastAPI)
@@ -135,16 +136,17 @@ From the project root (`E:\SLATE`):
 python -m pytest backend/tests -v
 ```
 
-Tests verify:
-- Exact minor-unit precision (`USD`, `JPY`, `KWD`, `0.10 + 0.20 == 0.30`).
-- All 5 splitting methods (equal rounding, percentage 100% validation, exact matching, proportional shares, custom labels).
+Tests verify (**20 passing tests** across `test_financial_engine.py`, `test_api_integration.py`, and `test_edge_cases.py`):
+- Exact minor-unit precision (`USD`, `JPY`, `KWD`, `0.10 + 0.20 == 0.30`) and odd rounding (`$1/7`, `$0.01/3`, `JPY 1000/3`, `KWD 1.000/3`).
+- All 5 splitting methods (equal rounding, percentage 100% validation, exact matching, proportional shares, custom labels) and `/api/expenses/preview-split`.
 - Balance ledger zero-sum invariant & debt simplification (including the cyclic `A->B $30, B->C $20, C->A $10` scenario).
 - Registration, login, profile updates, password change session rotation, and logout invalidation.
-- Group isolation (outsiders receive `403`), invitation links, and member removal guards.
+- Group isolation (outsiders receive `403`), expense edit/delete permissions, member removal guards, invitation link creation & revocation, and global search isolation.
 - Settlement lifecycle, duplicate pending guards, and audit logs.
 - Multi-currency separation & FX API outage fallback (never invents exchange rates).
-- External API key authentication, scopes, secret masking, and revocation.
-- Graceful `503` handling when `GEMINI_API_KEY` is not configured.
+- External API key authentication, scopes, secret masking, revocation, and sliding-window rate limiting.
+- SLATE AI privacy isolation (never leaks other users' groups), mocked Gemini response flow, and graceful `503` handling when unconfigured.
+- Relative SQLite URL normalization ensuring a single authoritative DB under `backend/data/slate.db`.
 
 ---
 

@@ -23,6 +23,8 @@ export default function ApiKeysPage() {
   const [expiresDays, setExpiresDays] = useState('90');
   const [createdSecret, setCreatedSecret] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [snippetLang, setSnippetLang] = useState('curl');
   const [revoking, setRevoking] = useState(null);
 
   const loadKeys = useCallback(() => {
@@ -85,8 +87,32 @@ export default function ApiKeysPage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const curlExample = `curl -X GET "${baseHost}/api/groups" \\
-  -H "X-API-Key: sl_live_YOUR_API_KEY"`;
+  const snippets = {
+    curl: `curl -X GET "${baseHost}/api/groups" \\
+  -H "X-API-Key: sl_live_YOUR_API_KEY"`,
+    javascript: `const res = await fetch("${baseHost}/api/groups", {
+  headers: {
+    "X-API-Key": "sl_live_YOUR_API_KEY",
+    "Accept": "application/json",
+  },
+});
+const data = await res.json();
+console.log(data.groups);`,
+    python: `import httpx
+
+resp = httpx.get(
+    "${baseHost}/api/groups",
+    headers={"X-API-Key": "sl_live_YOUR_API_KEY"},
+)
+resp.raise_for_status()
+print(resp.json()["groups"])`,
+  };
+
+  const copySnippet = async () => {
+    await navigator.clipboard.writeText(snippets[snippetLang]);
+    setCopiedSnippet(true);
+    setTimeout(() => setCopiedSnippet(false), 1800);
+  };
 
   return (
     <Layout
@@ -217,15 +243,47 @@ export default function ApiKeysPage() {
           )}
         </div>
 
-        {/* Example snippet */}
+        {/* Example snippets */}
         <div className="slate-card p-5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Quick Integration Example</h3>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Pass your external key in the <code className="font-semibold">X-API-Key</code> header. Never embed
-            personal API keys in public client-side code.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Quick Integration Examples</h3>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Pass your external key in the <code className="font-semibold">X-API-Key</code> header. Never embed
+                personal API keys in public client-side code.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: 'curl', label: 'cURL' },
+                { id: 'javascript', label: 'JavaScript' },
+                { id: 'python', label: 'Python' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSnippetLang(tab.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    snippetLang === tab.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-navy-800 dark:text-slate-300'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={copySnippet}
+                className="btn-secondary ml-1 px-2.5 py-1 text-xs"
+              >
+                {copiedSnippet ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedSnippet ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
           <pre className="mt-3 overflow-x-auto rounded-xl bg-navy-950 p-4 text-xs text-emerald-300">
-            {curlExample}
+            {snippets[snippetLang]}
           </pre>
         </div>
       </div>

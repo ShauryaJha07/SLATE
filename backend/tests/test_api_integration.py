@@ -205,8 +205,8 @@ def test_api_key_auth_scopes_and_revocation(client):
 def test_ai_unconfigured_graceful_response(client):
     alice = register_and_auth(client, "Alice AI", "ai@slateapp.org")
     with patch("app.services.ai_service.get_settings") as mock_settings:
-        mock_settings.return_value.gemini_api_key = ""
-        mock_settings.return_value.gemini_model = "gemini-2.5-flash"
+        mock_settings.return_value.resolved_gemini_api_key.return_value = ""
+        mock_settings.return_value.gemini_model = "gemini-3.5-flash-lite"
         resp = client.post(
             "/api/ai/assistant",
             headers=alice["headers"],
