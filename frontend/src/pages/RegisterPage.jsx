@@ -79,16 +79,25 @@ export default function RegisterPage() {
     }
   };
 
-  const handleGoogleSuccess = async (credential) => {
+  const handleGoogleSuccess = async (googlePayload) => {
     setError('');
     setLoading(true);
     try {
-      await loginWithGoogle({
-        credential,
-        country,
-        preferred_currency: preferredCurrency,
-        timezone: browserTz,
-      });
+      const body =
+        typeof googlePayload === 'string'
+          ? {
+              credential: googlePayload,
+              country,
+              preferred_currency: preferredCurrency,
+              timezone: browserTz,
+            }
+          : {
+              ...googlePayload,
+              country,
+              preferred_currency: preferredCurrency,
+              timezone: browserTz,
+            };
+      await loginWithGoogle(body);
       toast.success('Signed in with Google!');
       navigate('/dashboard', { replace: true });
     } catch (err) {

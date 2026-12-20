@@ -193,9 +193,42 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     return AuthResponse(access_token=token, expires_at=expires_at, user=serialize_user(user))
 
 
+def _verify_google_access_token(access_token: str, expected_client_id: str) -> dict:
+    """Verify an OAuth2 access token from Google's initTokenClient directly with Google servers."""
+    import httpx
+
+    with httpx.Client(timeout=10.0) as client:
+        info_resp = client.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"access_token": access_token},
+        )
+        if info_resp.status_code != 200:
+            raise ValueError("Invalid or expired Google access token.")
+        token_info = info_resp.json()
+        aud = str(token_info.get("aud") or token_info.get("azp") or "").strip()
+        if aud != expected_client_id:
+            raise ValueError("Google access token audience does not match this application.")
+
+        user_resp = client.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if user_resp.status_code != 200:
+            raise ValueError("Could not fetch verified Google profile.")
+        profile = user_resp.json()
+        return {
+            "iss": "https://accounts.google.com",
+            "sub": profile.get("sub"),
+            "email": profile.get("email"),
+            "email_verified": profile.get("email_verified") in (True, "true"),
+            "name": profile.get("name"),
+            "picture": profile.get("picture"),
+        }
+
+
 @router.post("/google", response_model=AuthResponse)
 def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
-    """Verify a Google Identity Services ID token cryptographically and sign in or create an account."""
+    """Verify a Google ID token OR OAuth2 access token cryptographically and sign in/register."""
     client_id = get_settings().google_client_id.strip()
     if not client_id:
         raise HTTPException(
@@ -206,15 +239,24 @@ def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db))
             ),
         )
 
-    try:
-        from google.auth.transport import requests as google_requests
-        from google.oauth2 import id_token as google_id_token
-
-        idinfo = google_id_token.verify_oauth2_token(
-            payload.credential.strip(),
-            google_requests.Request(),
-            client_id,
+    if not payload.credential and not payload.access_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either a Google credential ID token or OAuth2 access_token.",
         )
+
+    try:
+        if payload.credential:
+            from google.auth.transport import requests as google_requests
+            from google.oauth2 import id_token as google_id_token
+
+            idinfo = google_id_token.verify_oauth2_token(
+                payload.credential.strip(),
+                google_requests.Request(),
+                client_id,
+            )
+        else:
+            idinfo = _verify_google_access_token(payload.access_token.strip(), client_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -34,7 +34,7 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogleSuccess = async (credential) => {
+  const handleGoogleSuccess = async (googlePayload) => {
     setError('');
     setLoading(true);
     try {
@@ -45,7 +45,11 @@ export default function LoginPage() {
           return 'UTC';
         }
       })();
-      await loginWithGoogle({ credential, timezone: tz });
+      const body =
+        typeof googlePayload === 'string'
+          ? { credential: googlePayload, timezone: tz }
+          : { ...googlePayload, timezone: tz };
+      await loginWithGoogle(body);
       toast.success('Signed in with Google.');
       navigate(redirectTo, { replace: true });
     } catch (err) {

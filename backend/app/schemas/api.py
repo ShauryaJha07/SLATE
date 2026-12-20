@@ -119,7 +119,8 @@ class LoginRequest(BaseModel):
 
 
 class GoogleAuthRequest(BaseModel):
-    credential: str = Field(min_length=20, description="Google Identity Services ID token (JWT)")
+    credential: Optional[str] = Field(default=None, description="Google Identity Services ID token (JWT)")
+    access_token: Optional[str] = Field(default=None, description="Google OAuth2 access token from initTokenClient")
     country: Optional[str] = Field(default=None, min_length=2, max_length=2)
     preferred_currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
     timezone: Optional[str] = Field(default=None, max_length=64)

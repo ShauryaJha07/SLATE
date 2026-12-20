@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 
 const GSI_SCRIPT_ID = 'google-identity-services-script';
 
 function loadGsiScript() {
   return new Promise((resolve, reject) => {
-    if (window.google?.accounts?.id) {
+    if (window.google?.accounts?.oauth2) {
       resolve();
       return;
     }
@@ -54,11 +54,10 @@ export default function GoogleSignInButton({
   onError,
   label = 'Continue with Google',
 }) {
-  const wrapperRef = useRef(null);
-  const gsiOverlayRef = useRef(null);
   const [clientId, setClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
   const [configured, setConfigured] = useState(Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID));
   const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -82,44 +81,45 @@ export default function GoogleSignInButton({
     };
   }, []);
 
+  // Preload official Google Identity Services script so popup opens immediately on click
   useEffect(() => {
-    if (!configured || !clientId || !gsiOverlayRef.current) return;
-    let cancelled = false;
+    if (!configured || !clientId) return;
+    loadGsiScript().catch(() => {});
+  }, [configured, clientId]);
 
-    const renderOverlay = () => {
-      if (cancelled || !window.google?.accounts?.id || !gsiOverlayRef.current) return;
-      const width = Math.max(240, Math.min(400, Math.floor(wrapperRef.current?.clientWidth || 380)));
-      gsiOverlayRef.current.innerHTML = '';
-      window.google.accounts.id.initialize({
+  const handleClick = async () => {
+    if (!clientId || busy) return;
+    setBusy(true);
+    try {
+      await loadGsiScript();
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: clientId,
+        scope: 'openid email profile',
         callback: (response) => {
-          if (response?.credential) {
-            onSuccess?.(response.credential);
+          setBusy(false);
+          if (response?.error) {
+            if (response.error !== 'popup_closed_by_user') {
+              onError?.('Google Sign-In was cancelled or failed. Please try again.');
+            }
+            return;
+          }
+          if (response?.access_token) {
+            onSuccess?.({ access_token: response.access_token });
           } else {
-            onError?.('Google Sign-In did not return a credential.');
+            onError?.('Google Sign-In did not return a valid token.');
           }
         },
+        error_callback: () => {
+          setBusy(false);
+          onError?.('Google popup was blocked or closed. Please allow popups and try again.');
+        },
       });
-      window.google.accounts.id.renderButton(gsiOverlayRef.current, {
-        theme: 'outline',
-        size: 'large',
-        shape: 'rectangular',
-        text: 'continue_with',
-        width,
-      });
-    };
-
-    loadGsiScript()
-      .then(renderOverlay)
-      .catch(() => {
-        if (!cancelled) onError?.('Could not load Google Sign-In script.');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configured, clientId]);
+      tokenClient.requestAccessToken({ prompt: 'select_account' });
+    } catch {
+      setBusy(false);
+      onError?.('Could not load Google Sign-In. Check your internet connection or ad blocker.');
+    }
+  };
 
   if (!loaded || !configured) {
     return null;
@@ -135,23 +135,19 @@ export default function GoogleSignInButton({
         <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
       </div>
 
-      {/* Native fintech-styled button with the real official Google Identity iframe layered transparently on top */}
-      <div
-        ref={wrapperRef}
-        className="group relative h-11 w-full overflow-hidden rounded-xl border border-slate-300/90 bg-white shadow-sm transition-all duration-150 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700/90 dark:bg-navy-800/80 dark:hover:border-slate-500 dark:hover:bg-navy-800"
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={busy}
+        className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300/90 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition-all duration-150 hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700/90 dark:bg-navy-800/80 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-navy-800"
       >
-        <div className="pointer-events-none flex h-full w-full items-center justify-center gap-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100">
+        {busy ? (
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" />
+        ) : (
           <GoogleIcon />
-          <span>{label}</span>
-        </div>
-
-        <div
-          ref={gsiOverlayRef}
-          className="absolute inset-0 flex items-center justify-center opacity-[0.001]"
-          style={{ transform: 'scale(1.18)' }}
-          aria-label={label}
-        />
-      </div>
+        )}
+        <span>{busy ? 'Opening Google...' : label}</span>
+      </button>
     </div>
   );
 }

@@ -99,6 +99,24 @@ def test_google_login_creates_verified_user_and_rejects_unverified_or_bad_token(
         bad_tok = client.post("/api/auth/google", json={"credential": "forged.invalid.token"})
     assert bad_tok.status_code == 401
 
+    # OAuth2 access_token flow (used by custom modern Continue with Google button)
+    with patch("app.routers.auth.get_settings") as mock_settings, patch(
+        "app.routers.auth._verify_google_access_token",
+        return_value={
+            "iss": "https://accounts.google.com",
+            "sub": "google-oauth-sub-777",
+            "email": "oauth.user@slateapp.org",
+            "email_verified": True,
+            "name": "OAuth User",
+            "picture": None,
+        },
+    ):
+        mock_settings.return_value.google_client_id = "12345-test.apps.googleusercontent.com"
+        ok_at = client.post("/api/auth/google", json={"access_token": "ya29.mock_access_token_xyz"})
+    assert ok_at.status_code == 200
+    assert ok_at.json()["user"]["auth_provider"] == "google"
+    assert ok_at.json()["user"]["username"] is not None
+
 
 def test_user_data_export_is_categorized_and_isolated(client):
     alice = register_and_auth(client, "Alice Export", "alice_exp@slateapp.org", currency="INR")
