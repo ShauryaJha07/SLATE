@@ -233,6 +233,7 @@ Within each independent currency ledger:
 ## Academic Project Documentation (`BTIN135` — CIA-2/3)
 
 - **Progress Tracker & Bug/Review Log:** [docs/PROGRESS_TRACKER.md](docs/PROGRESS_TRACKER.md)
+- **Database Inspection & Google Sign-In Setup:** [docs/DATABASE_AND_GOOGLE_LOGIN.md](docs/DATABASE_AND_GOOGLE_LOGIN.md) *(includes read-only Supabase views in [backend/docs/supabase_views.sql](backend/docs/supabase_views.sql))*
 - **One-Page Handwritten Report Outline:** [docs/ONE_PAGE_REPORT_OUTLINE.md](docs/ONE_PAGE_REPORT_OUTLINE.md) *(reference outline to write the handwritten report manually)*
 - **Faculty Demo Guide, Peer Review & Final Checklist:** [docs/PEER_REVIEW_AND_DEMO.md](docs/PEER_REVIEW_AND_DEMO.md)
 - **Designated College Repository:** `https://github.com/kamathn-blr/GenAI-CIA2-3-2026Batch.git` *(Do **not** push final code before faculty review and approval.)*

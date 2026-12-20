@@ -77,12 +77,15 @@ export const api = {
   // Auth
   register: (payload) => apiRequest('/api/auth/register', { method: 'POST', body: payload, skipAuth: true }),
   login: (payload) => apiRequest('/api/auth/login', { method: 'POST', body: payload, skipAuth: true }),
+  getAuthProviders: () => apiRequest('/api/auth/providers', { skipAuth: true }),
+  loginWithGoogle: (payload) => apiRequest('/api/auth/google', { method: 'POST', body: payload, skipAuth: true }),
   logout: () => apiRequest('/api/auth/logout', { method: 'POST' }),
   changePassword: (payload) => apiRequest('/api/auth/change-password', { method: 'POST', body: payload }),
 
   // Users
   getMe: () => apiRequest('/api/users/me'),
   updateMe: (payload) => apiRequest('/api/users/me', { method: 'PUT', body: payload }),
+  exportMyData: () => apiRequest('/api/users/me/export'),
   uploadAvatar: (file) => {
     const fd = new FormData();
     fd.append('file', file);

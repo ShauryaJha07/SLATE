@@ -93,6 +93,14 @@
 - [x] Updated `GroupDetailPage.jsx`, `GroupModal.jsx`, and `auth.py` notification links/labels
 - [x] Expanded automated tests (`test_email_invitation_requires_explicit_approval_and_decline`) — verified **21 / 21 passed**
 
+### Iteration 4 — Google Sign-In, Data Export & Database Reporting Views (20 December 2026)
+- [x] Added idempotent Alembic migration `0002_add_google_oauth_fields` (`auth_provider`, `google_sub`, `email_verified`) — safe for existing Supabase PostgreSQL & SQLite databases
+- [x] Added `GET /api/auth/providers` and `POST /api/auth/google` (cryptographic Google ID token verification via `google-auth`, email verification check, safe account linking, random unusable password hash for Google-only users, graceful `503` when `GOOGLE_CLIENT_ID` is unset)
+- [x] Added `GET /api/users/me/export` + **Download JSON Backup** button in `SettingsPage.jsx` (categorized, user-isolated export with zero passwords/secrets)
+- [x] Added `GoogleSignInButton.jsx` (official Google Identity Services button, light/dark adaptive, auto-enabled via backend `GOOGLE_CLIENT_ID`) to `LoginPage.jsx` and `RegisterPage.jsx`
+- [x] Added read-only Supabase SQL reporting views (`backend/docs/supabase_views.sql`) and guide (`docs/DATABASE_AND_GOOGLE_LOGIN.md`)
+- [x] Added 4 new tests (`test_google_auth_and_export.py`) covering providers, unconfigured `503`, valid/linked/unverified/invalid tokens, Google password guard, and isolated data export
+
 ---
 
 ### Pending / Remaining User-Only Actions (Before 5 Jan / 15 Jan 2027)

@@ -33,6 +33,13 @@ export function AuthProvider({ children }) {
     return res.user;
   }, []);
 
+  const loginWithGoogle = useCallback(async (payload) => {
+    const res = await api.loginWithGoogle(payload);
+    setStoredToken(res.access_token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const register = useCallback(async (payload) => {
     const res = await api.register(payload);
     setStoredToken(res.access_token);
@@ -72,6 +79,7 @@ export function AuthProvider({ children }) {
         loading,
         isAuthenticated: Boolean(user),
         login,
+        loginWithGoogle,
         register,
         logout,
         refreshUser,

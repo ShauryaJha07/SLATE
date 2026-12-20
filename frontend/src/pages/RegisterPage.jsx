@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import BrandMark from '../components/BrandMark';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { COUNTRIES, CURRENCIES } from '../lib/constants';
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -54,6 +55,25 @@ export default function RegisterPage() {
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(err.message || 'Registration failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSuccess = async (credential) => {
+    setError('');
+    setLoading(true);
+    try {
+      await loginWithGoogle({
+        credential,
+        country,
+        preferred_currency: preferredCurrency,
+        timezone: browserTz,
+      });
+      toast.success('Signed in with Google!');
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err.message || 'Google sign-in failed.');
     } finally {
       setLoading(false);
     }
@@ -168,6 +188,14 @@ export default function RegisterPage() {
               {loading ? 'Creating account...' : 'Create Account'}
             </button>
           </form>
+
+          <div className="mt-4">
+            <GoogleSignInButton
+              text="signup_with"
+              onSuccess={handleGoogleSuccess}
+              onError={(msg) => setError(msg)}
+            />
+          </div>
 
           <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
             Already have an account?{' '}

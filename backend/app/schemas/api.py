@@ -75,6 +75,8 @@ class UserOut(BaseModel):
     country: str
     preferred_currency: str
     avatar_url: Optional[str] = None
+    auth_provider: str = "email"
+    email_verified: bool = False
     is_active: bool
     created_at: datetime
     preferences: UserPreferencesOut
@@ -111,6 +113,13 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: str = Field(min_length=20, description="Google Identity Services ID token (JWT)")
+    country: Optional[str] = Field(default=None, min_length=2, max_length=2)
+    preferred_currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
+    timezone: Optional[str] = Field(default=None, max_length=64)
 
 
 class AuthResponse(BaseModel):

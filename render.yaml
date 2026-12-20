@@ -23,6 +23,8 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: EXCHANGE_RATE_PROVIDER
         value: open_er_api
 

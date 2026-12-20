@@ -209,9 +209,12 @@ export default function LandingPage() {
       <footer className="border-t border-slate-200 bg-white py-8 dark:border-slate-800 dark:bg-navy-900">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
           <BrandMark size={28} />
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            SLATE — Split Fair. Settle Smart. Anywhere.
-          </p>
+          <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+            <Link to="/privacy" className="hover:text-emerald-600 hover:underline dark:hover:text-emerald-400">
+              Privacy Policy
+            </Link>
+            <span>SLATE — Split Fair. Settle Smart. Anywhere.</span>
+          </div>
         </div>
       </footer>
     </div>

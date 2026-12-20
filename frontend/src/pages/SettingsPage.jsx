@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Lock, Trash2, User } from 'lucide-react';
+import { Camera, CheckCircle2, Download, Lock, Trash2, User } from 'lucide-react';
 import Layout from '../components/Layout';
 import { api, resolveMediaUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -110,6 +110,22 @@ export default function SettingsPage() {
     }
   };
 
+  const handleExportMyData = async () => {
+    try {
+      const data = await api.exportMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `slate-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Downloaded your categorized SLATE data (JSON).');
+    } catch (err) {
+      toast.error(err.message || 'Could not export your data.');
+    }
+  };
+
   return (
     <Layout
       title="Settings & Profile"
@@ -133,9 +149,19 @@ export default function SettingsPage() {
             <div className="flex-1">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">{user?.full_name}</h2>
               <p className="text-xs text-slate-500">{user?.email}</p>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Member since {formatDate(user?.created_at, timezone)}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                <span>Member since {formatDate(user?.created_at, timezone)}</span>
+                {user?.auth_provider === 'google' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" /> Google Account
+                  </span>
+                )}
+                {user?.email_verified && (
+                  <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                    Verified
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex gap-2">
               <input
@@ -282,47 +308,67 @@ export default function SettingsPage() {
           </form>
         </div>
 
-        {/* Security */}
-        <div className="slate-card h-fit p-6 lg:col-span-5">
-          <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-            <Lock className="h-4 w-4 text-emerald-600" /> Change Password
-          </h3>
-          <form onSubmit={handleChangePassword} className="space-y-4">
-            <div>
-              <label className="slate-label">Current Password</label>
-              <input
-                type="password"
-                className="slate-input"
-                value={curPassword}
-                onChange={(e) => setCurPassword(e.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label className="slate-label">New Password</label>
-              <input
-                type="password"
-                className="slate-input"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min. 8 characters"
-                required
-              />
-            </div>
-            <div>
-              <label className="slate-label">Confirm New Password</label>
-              <input
-                type="password"
-                className="slate-input"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-              />
-            </div>
-            <button type="submit" className="btn-navy w-full" disabled={savingPass}>
-              {savingPass ? 'Updating...' : 'Update Password'}
+        {/* Security & Data Export */}
+        <div className="space-y-6 lg:col-span-5">
+          <div className="slate-card h-fit p-6">
+            <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <Lock className="h-4 w-4 text-emerald-600" /> Change Password
+            </h3>
+            {user?.auth_provider === 'google' ? (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-600 dark:border-slate-700 dark:bg-navy-950 dark:text-slate-300">
+                You sign in securely using your <strong>Google Account</strong>. Password management is handled through Google.
+              </p>
+            ) : (
+              <form onSubmit={handleChangePassword} className="space-y-4">
+                <div>
+                  <label className="slate-label">Current Password</label>
+                  <input
+                    type="password"
+                    className="slate-input"
+                    value={curPassword}
+                    onChange={(e) => setCurPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="slate-label">New Password</label>
+                  <input
+                    type="password"
+                    className="slate-input"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Min. 8 characters"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="slate-label">Confirm New Password</label>
+                  <input
+                    type="password"
+                    className="slate-input"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                <button type="submit" className="btn-navy w-full" disabled={savingPass}>
+                  {savingPass ? 'Updating...' : 'Update Password'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="slate-card h-fit p-6">
+            <h3 className="mb-1.5 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <Download className="h-4 w-4 text-emerald-600" /> Export My Data
+            </h3>
+            <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
+              Download a categorized JSON snapshot of your profile, groups, expenses, allocations, and settlements (excludes passwords and API secrets).
+            </p>
+            <button type="button" onClick={handleExportMyData} className="btn-secondary w-full">
+              <Download className="h-4 w-4" /> Download JSON Backup
             </button>
-          </form>
+          </div>
         </div>
       </div>
     </Layout>

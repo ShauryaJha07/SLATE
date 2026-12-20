@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 30.0
 
+    # Google Sign-In (OAuth 2.0 Client ID — public identifier, NOT a secret)
+    google_client_id: str = ""
+
     # Currency Exchange Rate API
     exchange_rate_provider: str = "open_er_api"  # open_er_api | frankfurter | exchangerate_api
     exchange_rate_api_key: str = ""

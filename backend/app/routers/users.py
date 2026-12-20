@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -10,10 +11,19 @@ from sqlalchemy.orm import Session
 from app.config import UPLOADS_DIR, get_settings
 from app.core.deps import get_current_user, require_jwt_user, require_scope
 from app.database import get_db
-from app.models.entities import User, UserPreference
+from app.models.entities import (
+    ApiKey,
+    Expense,
+    Group,
+    GroupMember,
+    Notification,
+    Settlement,
+    User,
+    UserPreference,
+)
 from app.routers.auth import serialize_user
 from app.schemas.api import UpdateProfileRequest, UserOut
-from app.services.money import MoneyValidationError, normalize_currency
+from app.services.money import MoneyValidationError, from_minor_units, normalize_currency
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 
@@ -132,3 +142,108 @@ def delete_avatar(user: User = Depends(require_jwt_user), db: Session = Depends(
     db.commit()
     db.refresh(user)
     return serialize_user(user)
+
+
+@router.get("/me/export", dependencies=[Depends(require_scope("read"))])
+def export_my_data(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Export all categorized records owned by or shared with the authenticated user (no secrets)."""
+    memberships = db.query(GroupMember).filter(GroupMember.user_id == user.id).all()
+    group_ids = [m.group_id for m in memberships]
+    role_map = {m.group_id: m.role for m in memberships}
+
+    groups = db.query(Group).filter(Group.id.in_(group_ids)).order_by(Group.id).all() if group_ids else []
+    expenses = (
+        db.query(Expense)
+        .filter(Expense.group_id.in_(group_ids))
+        .order_by(Expense.expense_date.desc())
+        .all()
+        if group_ids
+        else []
+    )
+    settlements = (
+        db.query(Settlement)
+        .filter(Settlement.group_id.in_(group_ids))
+        .order_by(Settlement.created_at.desc())
+        .all()
+        if group_ids
+        else []
+    )
+    notifications = (
+        db.query(Notification)
+        .filter(Notification.user_id == user.id)
+        .order_by(Notification.created_at.desc())
+        .all()
+    )
+    api_keys = db.query(ApiKey).filter(ApiKey.user_id == user.id).order_by(ApiKey.created_at.desc()).all()
+
+    return {
+        "exported_at_utc": datetime.now(timezone.utc).isoformat(),
+        "account": serialize_user(user).model_dump(mode="json"),
+        "groups": [
+            {
+                "id": g.id,
+                "name": g.name,
+                "category": g.category,
+                "default_currency": g.default_currency,
+                "my_role": role_map.get(g.id, "member"),
+                "is_archived": g.is_archived,
+                "created_at": g.created_at.isoformat(),
+            }
+            for g in groups
+        ],
+        "expenses": [
+            {
+                "id": e.id,
+                "group_id": e.group_id,
+                "title": e.title,
+                "category": e.category,
+                "currency": e.currency,
+                "amount": from_minor_units(e.amount_minor, e.currency),
+                "amount_minor": e.amount_minor,
+                "split_method": e.split_method,
+                "paid_by_id": e.paid_by_id,
+                "expense_date": e.expense_date.isoformat(),
+                "allocations": [
+                    {
+                        "user_id": a.user_id,
+                        "share": from_minor_units(a.share_minor, e.currency),
+                        "share_minor": a.share_minor,
+                        "input_value": a.input_value,
+                        "label": a.label,
+                    }
+                    for a in e.allocations
+                ],
+            }
+            for e in expenses
+        ],
+        "settlements": [
+            {
+                "id": s.id,
+                "group_id": s.group_id,
+                "from_user_id": s.from_user_id,
+                "to_user_id": s.to_user_id,
+                "currency": s.currency,
+                "amount": from_minor_units(s.amount_minor, s.currency),
+                "amount_minor": s.amount_minor,
+                "status": s.status,
+                "payment_method": s.payment_method,
+                "reference_note": s.reference_note,
+                "created_at": s.created_at.isoformat(),
+                "completed_at": s.completed_at.isoformat() if s.completed_at else None,
+            }
+            for s in settlements
+        ],
+        "notifications_count": len(notifications),
+        "api_keys": [
+            {
+                "id": k.id,
+                "name": k.name,
+                "key_prefix": k.key_prefix,
+                "scopes": k.scopes,
+                "usage_count": k.usage_count,
+                "revoked": k.revoked_at is not None,
+                "created_at": k.created_at.isoformat(),
+            }
+            for k in api_keys
+        ],
+    }

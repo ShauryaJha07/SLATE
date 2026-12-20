@@ -1,9 +1,12 @@
 """Authentication endpoints: register, login, logout, password change."""
 from __future__ import annotations
 
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.core.deps import require_jwt_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database import get_db
@@ -11,6 +14,7 @@ from app.models.entities import Invitation, Notification, User, UserPreference
 from app.schemas.api import (
     AuthResponse,
     ChangePasswordRequest,
+    GoogleAuthRequest,
     LoginRequest,
     RegisterRequest,
     UserOut,
@@ -19,6 +23,8 @@ from app.schemas.api import (
 from app.services.money import MoneyValidationError, normalize_currency
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
 
 def serialize_user(user: User) -> UserOut:
@@ -39,10 +45,43 @@ def serialize_user(user: User) -> UserOut:
         country=user.country,
         preferred_currency=user.preferred_currency,
         avatar_url=user.avatar_url,
+        auth_provider=getattr(user, "auth_provider", "email") or "email",
+        email_verified=bool(getattr(user, "email_verified", False)),
         is_active=user.is_active,
         created_at=user.created_at,
         preferences=prefs_out,
     )
+
+
+def _notify_pending_email_invitations(db: Session, user: User) -> None:
+    pending_invites = (
+        db.query(Invitation)
+        .filter(Invitation.invited_email == user.email.lower(), Invitation.status == "pending")
+        .all()
+    )
+    for inv in pending_invites:
+        db.add(
+            Notification(
+                user_id=user.id,
+                group_id=inv.group_id,
+                type="invitation",
+                title="Pending group invitation",
+                message="You have an invitation waiting to join a group on SLATE. Open Groups to accept or decline.",
+                link="/groups",
+                is_read=False,
+            )
+        )
+
+
+@router.get("/providers")
+def auth_providers():
+    """Return enabled authentication providers (OAuth Client ID is a public identifier)."""
+    client_id = get_settings().google_client_id.strip()
+    return {
+        "email_password_enabled": True,
+        "google_enabled": bool(client_id),
+        "google_client_id": client_id or None,
+    }
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -133,6 +172,114 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     return AuthResponse(access_token=token, expires_at=expires_at, user=serialize_user(user))
 
 
+@router.post("/google", response_model=AuthResponse)
+def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
+    """Verify a Google Identity Services ID token cryptographically and sign in or create an account."""
+    client_id = get_settings().google_client_id.strip()
+    if not client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Google Sign-In is not configured yet. Set GOOGLE_CLIENT_ID in the backend "
+                "environment variables (Render / backend/.env)."
+            ),
+        )
+
+    try:
+        from google.auth.transport import requests as google_requests
+        from google.oauth2 import id_token as google_id_token
+
+        idinfo = google_id_token.verify_oauth2_token(
+            payload.credential.strip(),
+            google_requests.Request(),
+            client_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Google sign-in token.",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not verify Google sign-in token ({exc.__class__.__name__}).",
+        ) from exc
+
+    if idinfo.get("iss") not in GOOGLE_ISSUERS:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unexpected Google token issuer.",
+        )
+    if not idinfo.get("email_verified"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your Google email address must be verified to sign in.",
+        )
+
+    google_sub = str(idinfo.get("sub") or "").strip()
+    email_norm = str(idinfo.get("email") or "").strip().lower()
+    full_name = str(idinfo.get("name") or email_norm.split("@")[0]).strip()[:120]
+    picture_url = str(idinfo.get("picture") or "").strip()[:500] or None
+
+    if not google_sub or not email_norm:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google token did not include required account details.",
+        )
+
+    user = db.query(User).filter(User.google_sub == google_sub).first()
+    if not user:
+        user = db.query(User).filter(User.email == email_norm).first()
+
+    if user:
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account has been deactivated.",
+            )
+        # Safely link existing verified email account to Google identity
+        if not user.google_sub:
+            user.google_sub = google_sub
+        user.email_verified = True
+        if not user.avatar_url and picture_url:
+            user.avatar_url = picture_url
+        db.commit()
+        db.refresh(user)
+    else:
+        country = (payload.country or "US").strip().upper()[:2]
+        raw_currency = (payload.preferred_currency or "USD").strip().upper()
+        try:
+            currency = normalize_currency(raw_currency)
+        except MoneyValidationError:
+            currency = "USD"
+        tz = (payload.timezone or "UTC").strip()[:64] or "UTC"
+
+        # Assign an unusable random scrypt hash for Google-only accounts
+        user = User(
+            full_name=full_name,
+            email=email_norm,
+            password_hash=hash_password(secrets.token_urlsafe(48)),
+            country=country,
+            preferred_currency=currency,
+            avatar_url=picture_url,
+            auth_provider="google",
+            google_sub=google_sub,
+            email_verified=True,
+            is_active=True,
+            token_version=1,
+        )
+        db.add(user)
+        db.flush()
+
+        db.add(UserPreference(user_id=user.id, timezone=tz, language="en", theme="system"))
+        _notify_pending_email_invitations(db, user)
+        db.commit()
+        db.refresh(user)
+
+    token, expires_at = create_access_token(user.id, user.token_version)
+    return AuthResponse(access_token=token, expires_at=expires_at, user=serialize_user(user))
+
+
 @router.post("/logout")
 def logout(user: User = Depends(require_jwt_user), db: Session = Depends(get_db)):
     """Invalidate all currently issued JWT sessions for the authenticated user."""
@@ -148,6 +295,11 @@ def change_password(
     db: Session = Depends(get_db),
 ):
     """Change the user's password and rotate session tokens."""
+    if getattr(user, "auth_provider", "email") == "google":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This account signs in with Google. Manage your password through your Google Account.",
+        )
     if not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
