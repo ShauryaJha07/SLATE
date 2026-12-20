@@ -311,12 +311,12 @@ def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db))
         db.commit()
         db.refresh(user)
     else:
-        country = (payload.country or "US").strip().upper()[:2]
-        raw_currency = (payload.preferred_currency or "USD").strip().upper()
+        country = (payload.country or "IN").strip().upper()[:2]
+        raw_currency = (payload.preferred_currency or "INR").strip().upper()
         try:
             currency = normalize_currency(raw_currency)
         except MoneyValidationError:
-            currency = "USD"
+            currency = "INR"
         tz = (payload.timezone or "UTC").strip()[:64] or "UTC"
 
         # Assign an unusable random scrypt hash for Google-only accounts

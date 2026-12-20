@@ -22,7 +22,7 @@ export default function ExpenseModal({
   const [groupId, setGroupId] = useState('');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState('INR');
   const [category, setCategory] = useState('Food');
   const [paidById, setPaidById] = useState('');
   const [expenseDate, setExpenseDate] = useState('');
@@ -55,7 +55,7 @@ export default function ExpenseModal({
       setGroupId(String(initialExpense.group_id));
       setTitle(initialExpense.title || '');
       setAmount(initialExpense.amount || '');
-      setCurrency(initialExpense.currency || 'USD');
+      setCurrency(initialExpense.currency || 'INR');
       setCategory(initialExpense.category || 'Other');
       setPaidById(String(initialExpense.paid_by_id));
       setExpenseDate(
@@ -88,7 +88,7 @@ export default function ExpenseModal({
       setGroupId(targetGid ? String(targetGid) : '');
       setTitle('');
       setAmount('');
-      setCurrency(grp?.default_currency || user?.preferred_currency || 'USD');
+      setCurrency(grp?.default_currency || user?.preferred_currency || 'INR');
       setCategory('Food');
       setPaidById(
         grp?.members?.some((m) => m.user_id === user?.id)

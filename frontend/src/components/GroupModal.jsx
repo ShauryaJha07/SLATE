@@ -13,7 +13,7 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Travel');
-  const [defaultCurrency, setDefaultCurrency] = useState(user?.preferred_currency || 'USD');
+  const [defaultCurrency, setDefaultCurrency] = useState(user?.preferred_currency || 'INR');
   const [memberEmails, setMemberEmails] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -25,13 +25,13 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
       setName(initialGroup.name || '');
       setDescription(initialGroup.description || '');
       setCategory(initialGroup.category || 'Other');
-      setDefaultCurrency(initialGroup.default_currency || 'USD');
+      setDefaultCurrency(initialGroup.default_currency || 'INR');
       setMemberEmails('');
     } else {
       setName('');
       setDescription('');
       setCategory('Travel');
-      setDefaultCurrency(user?.preferred_currency || 'USD');
+      setDefaultCurrency(user?.preferred_currency || 'INR');
       setMemberEmails('');
     }
   }, [open, initialGroup, user?.preferred_currency]);

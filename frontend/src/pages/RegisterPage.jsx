@@ -26,8 +26,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [country, setCountry] = useState('US');
-  const [preferredCurrency, setPreferredCurrency] = useState('USD');
+  const [country, setCountry] = useState('IN');
+  const [preferredCurrency, setPreferredCurrency] = useState('INR');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 

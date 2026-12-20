@@ -90,8 +90,8 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     confirm_password: str = Field(min_length=8, max_length=128)
-    country: str = Field(default="US", min_length=2, max_length=2)
-    preferred_currency: str = Field(default="USD", min_length=3, max_length=3)
+    country: str = Field(default="IN", min_length=2, max_length=2)
+    preferred_currency: str = Field(default="INR", min_length=3, max_length=3)
     timezone: str = Field(default="UTC", max_length=64)
 
     @field_validator("full_name")
@@ -153,7 +153,7 @@ class GroupCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     description: Optional[str] = Field(default=None, max_length=1000)
     category: str = Field(default="Other")
-    default_currency: str = Field(default="USD", min_length=3, max_length=3)
+    default_currency: str = Field(default="INR", min_length=3, max_length=3)
     member_emails: list[EmailStr] = Field(default_factory=list)
     member_identifiers: list[str] = Field(
         default_factory=list,

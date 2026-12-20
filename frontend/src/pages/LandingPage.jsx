@@ -144,15 +144,15 @@ export default function LandingPage() {
               <div className="mt-4 space-y-2.5 text-sm">
                 <div className="flex items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5">
                   <span className="text-slate-300">Person A owes Person B</span>
-                  <span className="tabular-nums font-semibold text-slate-100">$30.00</span>
+                  <span className="tabular-nums font-semibold text-slate-100">₹300.00</span>
                 </div>
                 <div className="flex items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5">
                   <span className="text-slate-300">Person B owes Person C</span>
-                  <span className="tabular-nums font-semibold text-slate-100">$20.00</span>
+                  <span className="tabular-nums font-semibold text-slate-100">₹200.00</span>
                 </div>
                 <div className="flex items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5">
                   <span className="text-slate-300">Person C owes Person A</span>
-                  <span className="tabular-nums font-semibold text-slate-100">$10.00</span>
+                  <span className="tabular-nums font-semibold text-slate-100">₹100.00</span>
                 </div>
               </div>
               <div className="mt-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
@@ -162,11 +162,11 @@ export default function LandingPage() {
                 <div className="mt-2.5 space-y-2 text-sm font-medium">
                   <div className="flex items-center justify-between">
                     <span>Person A → Person B</span>
-                    <span className="tabular-nums text-emerald-300">$10.00 USD</span>
+                    <span className="tabular-nums text-emerald-300">₹100.00 INR</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span>Person A → Person C</span>
-                    <span className="tabular-nums text-emerald-300">$10.00 USD</span>
+                    <span className="tabular-nums text-emerald-300">₹100.00 INR</span>
                   </div>
                 </div>
               </div>

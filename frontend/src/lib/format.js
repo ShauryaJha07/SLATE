@@ -3,20 +3,21 @@ import { CURRENCIES } from './constants';
 const CURRENCY_MAP = Object.fromEntries(CURRENCIES.map((c) => [c.code, c]));
 
 export function getCurrencyMinorUnits(code) {
-  return CURRENCY_MAP[(code || 'USD').toUpperCase()]?.minorUnits ?? 2;
+  return CURRENCY_MAP[(code || 'INR').toUpperCase()]?.minorUnits ?? 2;
 }
 
 export function getCurrencySymbol(code) {
-  return CURRENCY_MAP[(code || 'USD').toUpperCase()]?.symbol ?? code;
+  return CURRENCY_MAP[(code || 'INR').toUpperCase()]?.symbol ?? code;
 }
 
-export function formatCurrency(amount, currency = 'USD', options = {}) {
-  const code = (currency || 'USD').toUpperCase();
+export function formatCurrency(amount, currency = 'INR', options = {}) {
+  const code = (currency || 'INR').toUpperCase();
   const minorUnits = getCurrencyMinorUnits(code);
   const num = typeof amount === 'string' ? Number(amount) : Number(amount ?? 0);
   if (!Number.isFinite(num)) return `${code} 0`;
 
-  const formatted = new Intl.NumberFormat(options.locale || undefined, {
+  const locale = options.locale || (code === 'INR' ? 'en-IN' : undefined);
+  const formatted = new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: code,
     minimumFractionDigits: options.compact ? 0 : minorUnits,

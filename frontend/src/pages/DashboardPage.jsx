@@ -66,7 +66,7 @@ export default function DashboardPage() {
   }, [selectedCurrency]);
 
   const kpis = summary?.kpis;
-  const activeCur = summary?.active_currency || user?.preferred_currency || 'USD';
+  const activeCur = summary?.active_currency || user?.preferred_currency || 'INR';
   const netMinor = kpis?.net_balance_minor || 0;
   const tz = user?.preferences?.timezone || 'UTC';
 

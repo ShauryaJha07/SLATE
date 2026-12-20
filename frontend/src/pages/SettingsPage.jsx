@@ -17,8 +17,8 @@ export default function SettingsPage() {
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [username, setUsername] = useState(user?.username || '');
   const [usernameStatus, setUsernameStatus] = useState(null);
-  const [country, setCountry] = useState(user?.country || 'US');
-  const [currency, setCurrency] = useState(user?.preferred_currency || 'USD');
+  const [country, setCountry] = useState(user?.country || 'IN');
+  const [currency, setCurrency] = useState(user?.preferred_currency || 'INR');
   const [timezone, setTimezone] = useState(user?.preferences?.timezone || 'UTC');
   const [language, setLanguage] = useState(user?.preferences?.language || 'en');
   const [notifyInvitations, setNotifyInvitations] = useState(

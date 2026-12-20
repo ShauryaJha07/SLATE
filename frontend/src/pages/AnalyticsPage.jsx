@@ -30,8 +30,8 @@ export default function AnalyticsPage() {
 
   // Live verified currency converter state
   const [fxAmount, setFxAmount] = useState('100');
-  const [fxFrom, setFxFrom] = useState(user?.preferred_currency || 'USD');
-  const [fxTo, setFxTo] = useState(user?.preferred_currency === 'EUR' ? 'USD' : 'EUR');
+  const [fxFrom, setFxFrom] = useState(user?.preferred_currency || 'INR');
+  const [fxTo, setFxTo] = useState(user?.preferred_currency === 'USD' ? 'INR' : 'USD');
   const [fxResult, setFxResult] = useState(null);
   const [fxError, setFxError] = useState('');
   const [fxLoading, setFxLoading] = useState(false);
@@ -40,7 +40,7 @@ export default function AnalyticsPage() {
   const [ratesError, setRatesError] = useState('');
   const [ratesLoading, setRatesLoading] = useState(false);
 
-  const loadRatesTable = (base = user?.preferred_currency || 'USD', force = false) => {
+  const loadRatesTable = (base = user?.preferred_currency || 'INR', force = false) => {
     setRatesLoading(true);
     setRatesError('');
     api
@@ -84,7 +84,7 @@ export default function AnalyticsPage() {
     }
   };
 
-  const activeCur = data?.active_currency || user?.preferred_currency || 'USD';
+  const activeCur = data?.active_currency || user?.preferred_currency || 'INR';
   const tz = user?.preferences?.timezone || 'UTC';
 
   return (
@@ -198,7 +198,7 @@ export default function AnalyticsPage() {
             <p className="text-xs text-amber-700 dark:text-amber-300">{ratesError}</p>
           ) : ratesTable?.rates ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {['USD', 'EUR', 'GBP', 'INR', 'JPY', 'AUD', 'CAD', 'CHF', 'SGD', 'AED']
+              {['INR', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'SGD', 'AED']
                 .filter((code) => ratesTable.rates[code] !== undefined)
                 .map((code) => (
                   <div

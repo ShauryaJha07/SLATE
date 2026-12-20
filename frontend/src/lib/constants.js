@@ -48,10 +48,10 @@ export const PAYMENT_METHODS = [
 ];
 
 export const CURRENCIES = [
+  { code: 'INR', name: 'Indian Rupee', symbol: '₹', minorUnits: 2 },
   { code: 'USD', name: 'US Dollar', symbol: '$', minorUnits: 2 },
   { code: 'EUR', name: 'Euro', symbol: '€', minorUnits: 2 },
   { code: 'GBP', name: 'British Pound', symbol: '£', minorUnits: 2 },
-  { code: 'INR', name: 'Indian Rupee', symbol: '₹', minorUnits: 2 },
   { code: 'JPY', name: 'Japanese Yen', symbol: '¥', minorUnits: 0 },
   { code: 'AUD', name: 'Australian Dollar', symbol: 'A$', minorUnits: 2 },
   { code: 'CAD', name: 'Canadian Dollar', symbol: 'C$', minorUnits: 2 },
@@ -81,8 +81,8 @@ export const CURRENCIES = [
 ];
 
 export const COUNTRIES = [
-  { code: 'US', name: 'United States' },
   { code: 'IN', name: 'India' },
+  { code: 'US', name: 'United States' },
   { code: 'GB', name: 'United Kingdom' },
   { code: 'CA', name: 'Canada' },
   { code: 'AU', name: 'Australia' },

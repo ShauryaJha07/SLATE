@@ -18,7 +18,7 @@ export default function SettlementModal({
   const [fromUserId, setFromUserId] = useState('');
   const [toUserId, setToUserId] = useState('');
   const [amount, setAmount] = useState('');
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState('INR');
   const [paymentMethod, setPaymentMethod] = useState('Bank Transfer');
   const [referenceNote, setReferenceNote] = useState('');
   const [markCompleted, setMarkCompleted] = useState(true);
@@ -31,7 +31,7 @@ export default function SettlementModal({
     setFromUserId(String(prefill?.from_user_id || members[0]?.user_id || ''));
     setToUserId(String(prefill?.to_user_id || members[1]?.user_id || ''));
     setAmount(prefill?.amount ? String(prefill.amount) : '');
-    setCurrency(prefill?.currency || group.default_currency || 'USD');
+    setCurrency(prefill?.currency || group.default_currency || 'INR');
     setPaymentMethod('Bank Transfer');
     setReferenceNote(prefill?.reason || '');
     setMarkCompleted(true);

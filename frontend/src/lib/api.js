@@ -160,7 +160,7 @@ export const api = {
 
   // Currencies
   listCurrencies: () => apiRequest('/api/currencies', { skipAuth: true }),
-  getRates: (base = 'USD', forceRefresh = false) =>
+  getRates: (base = 'INR', forceRefresh = false) =>
     apiRequest(`/api/currencies/rates?base=${encodeURIComponent(base)}${forceRefresh ? '&force_refresh=true' : ''}`, { skipAuth: true }),
   convertCurrency: (amount, from, to) =>
     apiRequest(`/api/currencies/convert?amount=${encodeURIComponent(amount)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { skipAuth: true }),

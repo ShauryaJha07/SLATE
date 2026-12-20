@@ -36,7 +36,7 @@ def list_currencies():
 
 @router.get("/rates")
 def get_rates(
-    base: str = Query(default="USD", min_length=3, max_length=3),
+    base: str = Query(default="INR", min_length=3, max_length=3),
     force_refresh: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):

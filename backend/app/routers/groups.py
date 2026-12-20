@@ -98,8 +98,8 @@ def _serialize_group(db: Session, group: Group, viewer_id: int, *, include_detai
             "username": users_map[m.user_id].username if m.user_id in users_map else None,
             "email": users_map[m.user_id].email if m.user_id in users_map else "",
             "avatar_url": users_map[m.user_id].avatar_url if m.user_id in users_map else None,
-            "country": users_map[m.user_id].country if m.user_id in users_map else "US",
-            "preferred_currency": users_map[m.user_id].preferred_currency if m.user_id in users_map else "USD",
+            "country": users_map[m.user_id].country if m.user_id in users_map else "IN",
+            "preferred_currency": users_map[m.user_id].preferred_currency if m.user_id in users_map else "INR",
         }
         for m in sorted(memberships, key=lambda x: (0 if x.role == "owner" else 1 if x.role == "admin" else 2, x.joined_at))
     ]
@@ -311,7 +311,7 @@ def list_my_invitations(
                 "group_id": inv.group_id,
                 "group_name": groups_map[inv.group_id].name if inv.group_id in groups_map else f"Group {inv.group_id}",
                 "group_category": groups_map[inv.group_id].category if inv.group_id in groups_map else "Other",
-                "default_currency": groups_map[inv.group_id].default_currency if inv.group_id in groups_map else "USD",
+                "default_currency": groups_map[inv.group_id].default_currency if inv.group_id in groups_map else "INR",
                 "invited_by_name": inviters_map.get(inv.invited_by, "A SLATE user"),
                 "invited_email": inv.invited_email,
                 "expires_at": inv.expires_at,
