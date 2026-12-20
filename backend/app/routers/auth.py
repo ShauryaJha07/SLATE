@@ -21,6 +21,12 @@ from app.schemas.api import (
     UserPreferencesOut,
 )
 from app.services.money import MoneyValidationError, normalize_currency
+from app.services.usernames import (
+    UsernameValidationError,
+    generate_unique_username,
+    is_username_available,
+    normalize_username,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -41,6 +47,7 @@ def serialize_user(user: User) -> UserOut:
     return UserOut(
         id=user.id,
         full_name=user.full_name,
+        username=getattr(user, "username", None),
         email=user.email,
         country=user.country,
         preferred_currency=user.preferred_currency,
@@ -106,8 +113,22 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             detail="An account with this email address already exists.",
         )
 
+    if payload.username and payload.username.strip():
+        try:
+            username = normalize_username(payload.username)
+        except UsernameValidationError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        if not is_username_available(db, username):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Username '@{username}' is already taken. Please choose another.",
+            )
+    else:
+        username = generate_unique_username(db, email_norm)
+
     user = User(
         full_name=payload.full_name.strip(),
+        username=username,
         email=email_norm,
         password_hash=hash_password(payload.password),
         country=payload.country.upper(),
@@ -240,6 +261,8 @@ def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db))
         # Safely link existing verified email account to Google identity
         if not user.google_sub:
             user.google_sub = google_sub
+        if not user.username:
+            user.username = generate_unique_username(db, email_norm)
         user.email_verified = True
         if not user.avatar_url and picture_url:
             user.avatar_url = picture_url
@@ -257,6 +280,7 @@ def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db))
         # Assign an unusable random scrypt hash for Google-only accounts
         user = User(
             full_name=full_name,
+            username=generate_unique_username(db, email_norm),
             email=email_norm,
             password_hash=hash_password(secrets.token_urlsafe(48)),
             country=country,

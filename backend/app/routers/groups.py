@@ -95,6 +95,7 @@ def _serialize_group(db: Session, group: Group, viewer_id: int, *, include_detai
             "role": m.role,
             "joined_at": m.joined_at,
             "full_name": users_map[m.user_id].full_name if m.user_id in users_map else f"User {m.user_id}",
+            "username": users_map[m.user_id].username if m.user_id in users_map else None,
             "email": users_map[m.user_id].email if m.user_id in users_map else "",
             "avatar_url": users_map[m.user_id].avatar_url if m.user_id in users_map else None,
             "country": users_map[m.user_id].country if m.user_id in users_map else "US",
@@ -480,13 +481,25 @@ def decline_invitation_by_token(
     return {"message": "Invitation declined."}
 
 
+def _find_user_by_identifier(db: Session, raw: str) -> tuple[User | None, str]:
+    """Resolve a user by email or @username. Returns (user_or_none, normalized_identifier)."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None, ""
+    if "@" in cleaned and not cleaned.startswith("@") and "." in cleaned.split("@", 1)[1]:
+        norm = cleaned.lower()
+        return db.query(User).filter(User.email == norm, User.is_active.is_(True)).first(), norm
+    uname = cleaned.lstrip("@").lower()
+    return db.query(User).filter(User.username == uname, User.is_active.is_(True)).first(), f"@{uname}"
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_scope("write"))])
 def create_group(
     payload: GroupCreateRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Create a new group and send pending invitations (requiring acceptance) to listed emails."""
+    """Create a new group and send pending invitations (requiring acceptance) to listed emails or @usernames."""
     try:
         currency = normalize_currency(payload.default_currency)
     except MoneyValidationError as exc:
@@ -508,24 +521,29 @@ def create_group(
 
     invited_emails: list[str] = []
     unregistered_emails: list[str] = []
-    seen_emails = {user.email.lower()}
-    for email in payload.member_emails:
-        em = str(email).strip().lower()
-        if em in seen_emails:
+    seen_user_ids: set[int] = {user.id}
+    seen_raw: set[str] = set()
+
+    raw_invites = [str(e) for e in payload.member_emails] + [str(i) for i in payload.member_identifiers]
+    for raw in raw_invites:
+        member_user, norm = _find_user_by_identifier(db, raw)
+        if not norm or norm in seen_raw:
             continue
-        seen_emails.add(em)
-        member_user = db.query(User).filter(User.email == em, User.is_active.is_(True)).first()
+        seen_raw.add(norm)
         if member_user:
+            if member_user.id in seen_user_ids:
+                continue
+            seen_user_ids.add(member_user.id)
             _create_email_invitation(
                 db,
                 group=group,
                 inviter=user,
-                target_email=em,
+                target_email=member_user.email.lower(),
                 target_user=member_user,
             )
-            invited_emails.append(em)
+            invited_emails.append(member_user.email.lower())
         else:
-            unregistered_emails.append(em)
+            unregistered_emails.append(norm)
 
     log_activity(
         db,
@@ -631,15 +649,22 @@ def add_member(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Send a pending group invitation to an existing registered user (requires their approval)."""
+    """Send a pending group invitation to an existing user by email or @username (requires approval)."""
     group, _membership = require_group_admin(db, group_id, user.id)
-    target_email = payload.email.strip().lower()
-    target_user = db.query(User).filter(User.email == target_email, User.is_active.is_(True)).first()
+    raw_identifier = payload.identifier or payload.username or (str(payload.email) if payload.email else "")
+    if not raw_identifier.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide a friend's email address or @username.",
+        )
+
+    target_user, norm_label = _find_user_by_identifier(db, raw_identifier)
     if not target_user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No active SLATE account found for that email. Create a shareable invitation link instead.",
+            detail=f"No active SLATE account found for '{norm_label}'. Check the @username/email or create an invite link.",
         )
+    target_email = target_user.email.lower()
 
     existing = (
         db.query(GroupMember)

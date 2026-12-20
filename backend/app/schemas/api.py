@@ -61,6 +61,7 @@ class UserSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     full_name: str
+    username: Optional[str] = None
     email: str
     avatar_url: Optional[str] = None
     country: str
@@ -71,6 +72,7 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     full_name: str
+    username: Optional[str] = None
     email: str
     country: str
     preferred_currency: str
@@ -84,6 +86,7 @@ class UserOut(BaseModel):
 
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
+    username: Optional[str] = Field(default=None, max_length=32)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     confirm_password: str = Field(min_length=8, max_length=128)
@@ -131,6 +134,7 @@ class AuthResponse(BaseModel):
 
 class UpdateProfileRequest(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    username: Optional[str] = Field(default=None, max_length=32)
     country: Optional[str] = Field(default=None, min_length=2, max_length=2)
     preferred_currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
     preferences: Optional[UserPreferencesUpdate] = None
@@ -150,6 +154,10 @@ class GroupCreateRequest(BaseModel):
     category: str = Field(default="Other")
     default_currency: str = Field(default="USD", min_length=3, max_length=3)
     member_emails: list[EmailStr] = Field(default_factory=list)
+    member_identifiers: list[str] = Field(
+        default_factory=list,
+        description="Optional emails or @usernames to invite (all require explicit acceptance).",
+    )
 
 
 class GroupUpdateRequest(BaseModel):
@@ -161,7 +169,9 @@ class GroupUpdateRequest(BaseModel):
 
 
 class AddMemberRequest(BaseModel):
-    email: EmailStr
+    identifier: Optional[str] = Field(default=None, max_length=255, description="User email or @username")
+    email: Optional[EmailStr] = None
+    username: Optional[str] = Field(default=None, max_length=32)
     role: Literal["admin", "member"] = "member"
 
 

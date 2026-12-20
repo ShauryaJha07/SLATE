@@ -65,7 +65,7 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
           description: description.trim() || null,
           category,
           default_currency: defaultCurrency,
-          member_emails: emails,
+          member_identifiers: emails,
         });
         if (created.unregistered_emails?.length) {
           toast.info(
@@ -163,15 +163,15 @@ export default function GroupModal({ open, onClose, onSaved, initialGroup = null
 
         {!isEdit && (
           <div>
-            <label className="slate-label">Invite Members by Email (optional)</label>
+            <label className="slate-label">Invite Members by @username or Email (optional)</label>
             <input
               className="slate-input"
               value={memberEmails}
               onChange={(e) => setMemberEmails(e.target.value)}
-              placeholder="alex@example.com, priya@example.com"
+              placeholder="@rahul, priya@gmail.com"
             />
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Separate multiple emails with commas. Registered users receive an invitation and join only after accepting it.
+              Separate multiple @usernames or emails with commas. Users receive an invitation and join only after accepting.
             </p>
           </div>
         )}

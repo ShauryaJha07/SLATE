@@ -29,6 +29,7 @@ function loadGsiScript() {
 
 export default function GoogleSignInButton({ onSuccess, onError, text = 'continue_with' }) {
   const { isDark } = useTheme();
+  const wrapperRef = useRef(null);
   const containerRef = useRef(null);
   const [clientId, setClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
   const [configured, setConfigured] = useState(Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID));
@@ -60,28 +61,33 @@ export default function GoogleSignInButton({ onSuccess, onError, text = 'continu
     if (!configured || !clientId || !containerRef.current) return;
     let cancelled = false;
 
+    const render = () => {
+      if (cancelled || !window.google?.accounts?.id || !containerRef.current) return;
+      const measured = wrapperRef.current?.clientWidth || 360;
+      const width = Math.max(240, Math.min(400, Math.floor(measured)));
+      containerRef.current.innerHTML = '';
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response) => {
+          if (response?.credential) {
+            onSuccess?.(response.credential);
+          } else {
+            onError?.('Google Sign-In did not return a credential.');
+          }
+        },
+      });
+      window.google.accounts.id.renderButton(containerRef.current, {
+        theme: isDark ? 'filled_black' : 'outline',
+        size: 'large',
+        shape: 'rectangular',
+        logo_alignment: 'center',
+        text,
+        width,
+      });
+    };
+
     loadGsiScript()
-      .then(() => {
-        if (cancelled || !window.google?.accounts?.id || !containerRef.current) return;
-        containerRef.current.innerHTML = '';
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: (response) => {
-            if (response?.credential) {
-              onSuccess?.(response.credential);
-            } else {
-              onError?.('Google Sign-In did not return a credential.');
-            }
-          },
-        });
-        window.google.accounts.id.renderButton(containerRef.current, {
-          theme: isDark ? 'filled_black' : 'outline',
-          size: 'large',
-          shape: 'pill',
-          text,
-          width: 340,
-        });
-      })
+      .then(render)
       .catch(() => {
         if (!cancelled) onError?.('Could not load Google Sign-In script.');
       });
@@ -98,14 +104,22 @@ export default function GoogleSignInButton({ onSuccess, onError, text = 'continu
 
   return (
     <div className="space-y-4">
-      <div className="relative flex items-center py-1">
-        <div className="flex-grow border-t border-slate-200 dark:border-slate-700" />
-        <span className="mx-3 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400">
+      <div className="relative flex items-center py-0.5">
+        <div className="flex-grow border-t border-slate-200 dark:border-slate-700/80" />
+        <span className="mx-3 shrink-0 text-[11px] font-semibold uppercase tracking-widest text-slate-400">
           or
         </span>
-        <div className="flex-grow border-t border-slate-200 dark:border-slate-700" />
+        <div className="flex-grow border-t border-slate-200 dark:border-slate-700/80" />
       </div>
-      <div className="flex justify-center" ref={containerRef} />
+      <div ref={wrapperRef} className="flex w-full justify-center">
+        {/* style colorScheme: 'normal' eliminates Chrome's opaque white backdrop behind Google's iframe in dark mode */}
+        <div
+          className="flex h-[40px] w-full items-center justify-center overflow-hidden rounded-lg border border-slate-300/80 bg-white shadow-sm dark:border-slate-700 dark:bg-[#131314]"
+          style={{ colorScheme: 'normal' }}
+        >
+          <div ref={containerRef} className="flex items-center justify-center" />
+        </div>
+      </div>
     </div>
   );
 }

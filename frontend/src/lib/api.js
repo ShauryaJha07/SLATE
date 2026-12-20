@@ -83,6 +83,8 @@ export const api = {
   changePassword: (payload) => apiRequest('/api/auth/change-password', { method: 'POST', body: payload }),
 
   // Users
+  checkUsername: (username) =>
+    apiRequest(`/api/users/username-available?username=${encodeURIComponent(username)}`, { skipAuth: true }),
   getMe: () => apiRequest('/api/users/me'),
   updateMe: (payload) => apiRequest('/api/users/me', { method: 'PUT', body: payload }),
   exportMyData: () => apiRequest('/api/users/me/export'),

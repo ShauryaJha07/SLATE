@@ -130,7 +130,7 @@ export default function GroupDetailPage() {
     e.preventDefault();
     if (!memberEmail.trim()) return;
     try {
-      const res = await api.addMember(group.id, { email: memberEmail.trim(), role: 'member' });
+      const res = await api.addMember(group.id, { identifier: memberEmail.trim(), role: 'member' });
       toast.success(res.message || 'Invitation sent! They will join after accepting.');
       setMemberEmail('');
       loadAll();
@@ -622,7 +622,11 @@ export default function GroupDetailPage() {
                 <div key={m.user_id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                      {m.full_name} {m.user_id === user?.id && <span className="text-xs text-slate-400">(You)</span>}
+                      {m.full_name}{' '}
+                      {m.username && (
+                        <span className="font-medium text-emerald-700 dark:text-emerald-400">@{m.username}</span>
+                      )}{' '}
+                      {m.user_id === user?.id && <span className="text-xs text-slate-400">(You)</span>}
                     </p>
                     <p className="truncate text-xs text-slate-500">
                       {m.email} · {m.country} · {m.preferred_currency}
@@ -650,18 +654,18 @@ export default function GroupDetailPage() {
               <>
                 <div className="slate-card p-5">
                   <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                    <UserPlus className="h-4 w-4 text-emerald-600" /> Invite Member by Email
+                    <UserPlus className="h-4 w-4 text-emerald-600" /> Invite Member by @username or Email
                   </h3>
                   <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
                     Sends a pending invitation — the user joins only after they accept it.
                   </p>
                   <form onSubmit={handleAddMember} className="flex gap-2">
                     <input
-                      type="email"
+                      type="text"
                       className="slate-input"
                       value={memberEmail}
                       onChange={(e) => setMemberEmail(e.target.value)}
-                      placeholder="member@example.com"
+                      placeholder="@rahul or rahul@gmail.com"
                       required
                     />
                     <button type="submit" className="btn-navy shrink-0">

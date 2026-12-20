@@ -101,6 +101,15 @@
 - [x] Added read-only Supabase SQL reporting views (`backend/docs/supabase_views.sql`) and guide (`docs/DATABASE_AND_GOOGLE_LOGIN.md`)
 - [x] Added 4 new tests (`test_google_auth_and_export.py`) covering providers, unconfigured `503`, valid/linked/unverified/invalid tokens, Google password guard, and isolated data export
 
+### Iteration 5 — Unique `@username` Handles & Google Button UI Polish (20 December 2026)
+- [x] Added idempotent Alembic migration `0003_add_username_to_users` (`users.username`, unique indexed, nullable for backwards compatibility)
+- [x] Added `backend/app/services/usernames.py` (format validation, reserved-name blocking, collision-free auto-generation)
+- [x] Added `GET /api/users/username-available`, optional `username` on `/register` (auto-created if blank & for Google sign-ins), and editable `username` in `PUT /api/users/me` (`409` on duplicate)
+- [x] Updated `POST /api/groups` (`member_identifiers`) and `POST /api/groups/{group_id}/members` (`identifier`) to invite by **`@username` OR email** (still strictly requiring explicit Accept/Decline!)
+- [x] Added live `@username` availability feedback on `RegisterPage.jsx` & `SettingsPage.jsx`, `@username` display in `Layout.jsx` & `GroupDetailPage.jsx`, and `@username or Email` invite inputs
+- [x] Fixed white rectangular backdrop behind the Google Sign-In button in dark mode (`GoogleSignInButton.jsx`)
+- [x] Added `test_usernames.py` — full suite verified **29 / 29 passed** (`3.68s`)
+
 ---
 
 ### Pending / Remaining User-Only Actions (Before 5 Jan / 15 Jan 2027)

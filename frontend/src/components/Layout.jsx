@@ -164,6 +164,7 @@ export default function Layout({ children, title, subtitle, actions }) {
               {user?.full_name}
             </p>
             <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+              {user?.username ? `@${user.username} · ` : ''}
               {user?.preferred_currency} · {user?.country}
             </p>
           </div>

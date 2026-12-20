@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import BrandMark from '../components/BrandMark';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { api } from '../lib/api';
 import { COUNTRIES, CURRENCIES } from '../lib/constants';
 
 export default function RegisterPage() {
@@ -20,6 +21,8 @@ export default function RegisterPage() {
   })();
 
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -27,6 +30,21 @@ export default function RegisterPage() {
   const [preferredCurrency, setPreferredCurrency] = useState('USD');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const cleaned = username.trim().replace(/^@+/, '');
+    if (!cleaned) {
+      setUsernameStatus(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api
+        .checkUsername(cleaned)
+        .then((res) => setUsernameStatus(res))
+        .catch(() => setUsernameStatus(null));
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [username]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -44,6 +62,7 @@ export default function RegisterPage() {
     try {
       await register({
         full_name: fullName.trim(),
+        username: username.trim() ? username.trim().replace(/^@+/, '') : null,
         email: email.trim(),
         password,
         confirm_password: confirmPassword,
@@ -111,6 +130,37 @@ export default function RegisterPage() {
                 placeholder="Alex Rivera"
                 required
               />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="slate-label">Unique Username (optional)</label>
+                {usernameStatus && (
+                  <span
+                    className={`mb-1.5 text-[11px] font-semibold ${
+                      usernameStatus.available
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {usernameStatus.available
+                      ? `@${usernameStatus.username} available`
+                      : usernameStatus.reason}
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3.5 top-2.5 text-sm font-semibold text-slate-400">
+                  @
+                </span>
+                <input
+                  className="slate-input pl-8"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                  placeholder="alex_rivera (auto-created if blank)"
+                  maxLength={30}
+                />
+              </div>
             </div>
 
             <div>

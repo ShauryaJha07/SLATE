@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Download, Lock, Trash2, User } from 'lucide-react';
 import Layout from '../components/Layout';
 import { api, resolveMediaUrl } from '../lib/api';
@@ -15,6 +15,8 @@ export default function SettingsPage() {
   const fileRef = useRef(null);
 
   const [fullName, setFullName] = useState(user?.full_name || '');
+  const [username, setUsername] = useState(user?.username || '');
+  const [usernameStatus, setUsernameStatus] = useState(null);
   const [country, setCountry] = useState(user?.country || 'US');
   const [currency, setCurrency] = useState(user?.preferred_currency || 'USD');
   const [timezone, setTimezone] = useState(user?.preferences?.timezone || 'UTC');
@@ -35,12 +37,28 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
+  useEffect(() => {
+    const cleaned = username.trim().replace(/^@+/, '').toLowerCase();
+    if (!cleaned || cleaned === (user?.username || '').toLowerCase()) {
+      setUsernameStatus(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api
+        .checkUsername(cleaned)
+        .then((res) => setUsernameStatus(res))
+        .catch(() => setUsernameStatus(null));
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [username, user?.username]);
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     setSavingProfile(true);
     try {
       const updated = await api.updateMe({
         full_name: fullName.trim(),
+        username: username.trim() ? username.trim().replace(/^@+/, '') : null,
         country,
         preferred_currency: currency,
         preferences: {
@@ -148,7 +166,11 @@ export default function SettingsPage() {
             )}
             <div className="flex-1">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">{user?.full_name}</h2>
-              <p className="text-xs text-slate-500">{user?.email}</p>
+              <p className="text-xs text-slate-500">
+                {user?.username ? <span className="font-semibold text-emerald-700 dark:text-emerald-400">@{user.username}</span> : null}
+                {user?.username ? ' · ' : ''}
+                {user?.email}
+              </p>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                 <span>Member since {formatDate(user?.created_at, timezone)}</span>
                 {user?.auth_provider === 'google' && (
@@ -203,6 +225,40 @@ export default function SettingsPage() {
                 onChange={(e) => setFullName(e.target.value)}
                 required
               />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="slate-label">Unique Username</label>
+                {usernameStatus && (
+                  <span
+                    className={`mb-1.5 text-[11px] font-semibold ${
+                      usernameStatus.available
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {usernameStatus.available
+                      ? `@${usernameStatus.username} available`
+                      : usernameStatus.reason}
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3.5 top-2.5 text-sm font-semibold text-slate-400">
+                  @
+                </span>
+                <input
+                  className="slate-input pl-8"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                  placeholder="your_unique_handle"
+                  maxLength={30}
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Friends can invite you to groups using <strong>@{username || 'username'}</strong> or your email.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

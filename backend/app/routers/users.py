@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.config import UPLOADS_DIR, get_settings
@@ -24,6 +24,11 @@ from app.models.entities import (
 from app.routers.auth import serialize_user
 from app.schemas.api import UpdateProfileRequest, UserOut
 from app.services.money import MoneyValidationError, from_minor_units, normalize_currency
+from app.services.usernames import (
+    UsernameValidationError,
+    is_username_available,
+    normalize_username,
+)
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 
@@ -33,6 +38,24 @@ ALLOWED_AVATAR_TYPES = {
     "image/webp": ".webp",
     "image/gif": ".gif",
 }
+
+
+@router.get("/username-available")
+def check_username_available(
+    username: str = Query(..., min_length=1, max_length=32),
+    db: Session = Depends(get_db),
+):
+    """Check whether a requested @username is valid and available."""
+    try:
+        normalized = normalize_username(username)
+    except UsernameValidationError as exc:
+        return {"username": username.strip().lstrip("@").lower(), "available": False, "reason": str(exc)}
+    available = is_username_available(db, normalized)
+    return {
+        "username": normalized,
+        "available": available,
+        "reason": None if available else f"@{normalized} is already taken.",
+    }
 
 
 @router.get("/me", response_model=UserOut, dependencies=[Depends(require_scope("read"))])
@@ -56,6 +79,18 @@ def update_me(
                 detail="Full name must be at least 2 characters.",
             )
         user.full_name = cleaned
+
+    if payload.username is not None and payload.username.strip():
+        try:
+            normalized_username = normalize_username(payload.username)
+        except UsernameValidationError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        if not is_username_available(db, normalized_username, exclude_user_id=user.id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Username '@{normalized_username}' is already taken.",
+            )
+        user.username = normalized_username
 
     if payload.country is not None:
         user.country = payload.country.strip().upper()
