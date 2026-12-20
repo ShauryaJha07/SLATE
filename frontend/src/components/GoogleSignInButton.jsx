@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 
 const GSI_SCRIPT_ID = 'google-identity-services-script';
@@ -11,8 +11,10 @@ function loadGsiScript() {
     }
     const existing = document.getElementById(GSI_SCRIPT_ID);
     if (existing) {
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In')));
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In')), {
+        once: true,
+      });
       return;
     }
     const script = document.createElement('script');
@@ -54,9 +56,16 @@ export default function GoogleSignInButton({
   onError,
   label = 'Continue with Google',
 }) {
+  const tokenClientRef = useRef(null);
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+  onSuccessRef.current = onSuccess;
+  onErrorRef.current = onError;
+
   const [clientId, setClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
   const [configured, setConfigured] = useState(Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID));
   const [loaded, setLoaded] = useState(false);
+  const [sdkReady, setSdkReady] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -81,43 +90,69 @@ export default function GoogleSignInButton({
     };
   }, []);
 
-  // Preload official Google Identity Services script so popup opens immediately on click
+  // Pre-initialize Google's tokenClient so handleClick() opens the popup SYNCHRONOUSLY (never blocked by Chrome!)
   useEffect(() => {
     if (!configured || !clientId) return;
-    loadGsiScript().catch(() => {});
+    let cancelled = false;
+
+    loadGsiScript()
+      .then(() => {
+        if (cancelled || !window.google?.accounts?.oauth2) return;
+        tokenClientRef.current = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: 'openid email profile',
+          callback: (response) => {
+            setBusy(false);
+            if (response?.error) {
+              if (response.error !== 'popup_closed_by_user' && response.error !== 'access_denied') {
+                onErrorRef.current?.(`Google Sign-In failed (${response.error}). Please try again.`);
+              }
+              return;
+            }
+            if (response?.access_token) {
+              onSuccessRef.current?.({ access_token: response.access_token });
+            } else {
+              onErrorRef.current?.('Google Sign-In did not return a valid token.');
+            }
+          },
+          error_callback: (err) => {
+            setBusy(false);
+            if (err?.type === 'popup_closed') return;
+            if (err?.type === 'popup_failed_to_open') {
+              onErrorRef.current?.(
+                'Browser blocked the Google popup. Please allow popups for this site and click again.'
+              );
+              return;
+            }
+            onErrorRef.current?.(
+              `Google Sign-In could not start${err?.type ? ` (${err.type})` : ''}. Please try again.`
+            );
+          },
+        });
+        setSdkReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSdkReady(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [configured, clientId]);
 
-  const handleClick = async () => {
-    if (!clientId || busy) return;
+  // Synchronous click handler preserves the browser user-gesture token required for popups!
+  const handleClick = () => {
+    if (busy) return;
+    if (!tokenClientRef.current) {
+      onErrorRef.current?.('Google Sign-In is still loading. Please try again in a second.');
+      return;
+    }
     setBusy(true);
     try {
-      await loadGsiScript();
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: 'openid email profile',
-        callback: (response) => {
-          setBusy(false);
-          if (response?.error) {
-            if (response.error !== 'popup_closed_by_user') {
-              onError?.('Google Sign-In was cancelled or failed. Please try again.');
-            }
-            return;
-          }
-          if (response?.access_token) {
-            onSuccess?.({ access_token: response.access_token });
-          } else {
-            onError?.('Google Sign-In did not return a valid token.');
-          }
-        },
-        error_callback: () => {
-          setBusy(false);
-          onError?.('Google popup was blocked or closed. Please allow popups and try again.');
-        },
-      });
-      tokenClient.requestAccessToken({ prompt: 'select_account' });
+      tokenClientRef.current.requestAccessToken({ prompt: 'select_account' });
     } catch {
       setBusy(false);
-      onError?.('Could not load Google Sign-In. Check your internet connection or ad blocker.');
+      onErrorRef.current?.('Could not open Google Sign-In popup. Please try again.');
     }
   };
 
@@ -138,7 +173,7 @@ export default function GoogleSignInButton({
       <button
         type="button"
         onClick={handleClick}
-        disabled={busy}
+        disabled={busy || !sdkReady}
         className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300/90 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition-all duration-150 hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700/90 dark:bg-navy-800/80 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-navy-800"
       >
         {busy ? (
