@@ -56,13 +56,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12 dark:bg-navy-950">
-      <div className="w-full max-w-md">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-slate-50 px-4 py-12 dark:bg-navy-950">
+      {/* Subtle atmospheric glow for modern fintech depth */}
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-[120px] dark:bg-emerald-500/15" />
+
+      <div className="relative z-10 w-full max-w-[420px]">
         <div className="mb-8 flex flex-col items-center text-center">
-          <Link to="/">
-            <BrandMark size={40} />
+          <Link to="/" className="transition hover:opacity-90">
+            <BrandMark size={42} />
           </Link>
-          <h1 className="mt-5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="mt-5 text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
             Sign in to your account
           </h1>
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
@@ -70,7 +73,7 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <div className="slate-card p-6 sm:p-8">
+        <div className="rounded-2xl border border-slate-200/90 bg-white/90 p-6 shadow-elevated backdrop-blur-xl sm:p-8 dark:border-slate-800/90 dark:bg-navy-900/90">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
@@ -123,9 +126,9 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-4">
+          <div className="mt-5">
             <GoogleSignInButton
-              text="signin_with"
+              label="Continue with Google"
               onSuccess={handleGoogleSuccess}
               onError={(msg) => setError(msg)}
             />
@@ -141,6 +144,14 @@ export default function LoginPage() {
             </Link>
           </p>
         </div>
+
+        <p className="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
+          By continuing, you agree to our{' '}
+          <Link to="/privacy" className="underline hover:text-slate-600 dark:hover:text-slate-300">
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </div>
   );

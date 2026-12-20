@@ -99,13 +99,15 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-10 dark:bg-navy-950">
-      <div className="w-full max-w-lg">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-slate-50 px-4 py-10 dark:bg-navy-950">
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-[120px] dark:bg-emerald-500/15" />
+
+      <div className="relative z-10 w-full max-w-lg">
         <div className="mb-8 flex flex-col items-center text-center">
-          <Link to="/">
-            <BrandMark size={40} />
+          <Link to="/" className="transition hover:opacity-90">
+            <BrandMark size={42} />
           </Link>
-          <h1 className="mt-5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="mt-5 text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
             Create your SLATE account
           </h1>
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
@@ -113,7 +115,7 @@ export default function RegisterPage() {
           </p>
         </div>
 
-        <div className="slate-card p-6 sm:p-8">
+        <div className="rounded-2xl border border-slate-200/90 bg-white/90 p-6 shadow-elevated backdrop-blur-xl sm:p-8 dark:border-slate-800/90 dark:bg-navy-900/90">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
@@ -239,9 +241,9 @@ export default function RegisterPage() {
             </button>
           </form>
 
-          <div className="mt-4">
+          <div className="mt-5">
             <GoogleSignInButton
-              text="signup_with"
+              label="Continue with Google"
               onSuccess={handleGoogleSuccess}
               onError={(msg) => setError(msg)}
             />
@@ -257,6 +259,14 @@ export default function RegisterPage() {
             </Link>
           </p>
         </div>
+
+        <p className="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
+          By creating an account, you agree to our{' '}
+          <Link to="/privacy" className="underline hover:text-slate-600 dark:hover:text-slate-300">
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </div>
   );
