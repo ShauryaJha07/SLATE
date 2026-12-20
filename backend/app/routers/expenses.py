@@ -213,9 +213,13 @@ def list_expenses(
             Expense.title.ilike(pattern) | Expense.description.ilike(pattern) | Expense.notes.ilike(pattern)
         )
     if date_from:
-        query = query.filter(Expense.expense_date >= date_from)
+        df = date_from.replace(tzinfo=timezone.utc) if date_from.tzinfo is None else date_from
+        query = query.filter(Expense.expense_date >= df)
     if date_to:
-        query = query.filter(Expense.expense_date <= date_to)
+        dt = date_to.replace(tzinfo=timezone.utc) if date_to.tzinfo is None else date_to
+        if dt.hour == 0 and dt.minute == 0 and dt.second == 0 and dt.microsecond == 0:
+            dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+        query = query.filter(Expense.expense_date <= dt)
     if min_amount is not None:
         try:
             cur = normalize_currency(currency) if currency else user.preferred_currency
@@ -443,6 +447,11 @@ def update_expense(
             alloc_inputs = [
                 AllocationInput(user_id=a.user_id, value=a.value, label=a.label) for a in payload.allocations
             ]
+        elif method != "equal" and expense.split_method == "equal":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Provide explicit allocations when changing split method from 'equal' to '{method}'.",
+            )
         else:
             alloc_inputs = [
                 AllocationInput(user_id=a.user_id, value=a.input_value if method != "equal" else None, label=a.label)

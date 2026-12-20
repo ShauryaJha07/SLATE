@@ -200,3 +200,45 @@ def test_sqlite_relative_url_resolves_against_backend_dir():
     normalized = s.get_normalized_database_url()
     expected_suffix = (BASE_DIR / "data" / "slate.db").resolve().as_posix()
     assert normalized == f"sqlite:///{expected_suffix}"
+
+
+def test_expense_date_to_is_inclusive_and_split_method_change_guard(client):
+    alice = register_and_auth(client, "Alice Date", "alice_date@slateapp.org")
+    grp = client.post(
+        "/api/groups",
+        headers=alice["headers"],
+        json={"name": "Date Test", "category": "Travel", "default_currency": "INR"},
+    ).json()
+
+    exp = client.post(
+        "/api/expenses",
+        headers=alice["headers"],
+        json={
+            "group_id": grp["id"],
+            "title": "Midday Taxi",
+            "category": "Transportation",
+            "amount": "500.00",
+            "currency": "INR",
+            "paid_by_id": alice["user"]["id"],
+            "split_method": "equal",
+            "allocations": [{"user_id": alice["user"]["id"]}],
+            "expense_date": "2026-12-20T12:00:00Z",
+        },
+    ).json()
+
+    # Filtering date_to=2026-12-20 (midnight) MUST include the 12:00:00Z expense
+    res = client.get(
+        "/api/expenses?date_from=2026-12-20&date_to=2026-12-20",
+        headers=alice["headers"],
+    )
+    assert res.status_code == 200
+    assert any(e["id"] == exp["id"] for e in res.json()["expenses"])
+
+    # Switching from equal -> percentage without allocations gives clear 400
+    bad = client.put(
+        f"/api/expenses/{exp['id']}",
+        headers=alice["headers"],
+        json={"split_method": "percentage"},
+    )
+    assert bad.status_code == 400
+    assert "explicit allocations" in bad.json()["detail"].lower()

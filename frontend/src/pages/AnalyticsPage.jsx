@@ -127,7 +127,15 @@ export default function AnalyticsPage() {
             placeholder="Amount"
             required
           />
-          <select className="slate-input" value={fxFrom} onChange={(e) => setFxFrom(e.target.value)}>
+          <select
+            className="slate-input"
+            value={fxFrom}
+            onChange={(e) => {
+              const next = e.target.value;
+              setFxFrom(next);
+              loadRatesTable(next, false);
+            }}
+          >
             {CURRENCIES.map((c) => (
               <option key={c.code} value={c.code}>
                 From: {c.code} ({c.symbol})

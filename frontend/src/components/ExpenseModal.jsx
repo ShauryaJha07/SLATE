@@ -107,7 +107,8 @@ export default function ExpenseModal({
       });
       setAllocMap(nextMap);
     }
-  }, [open, initialExpense, defaultGroupId, groups, user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialExpense?.id, defaultGroupId, user?.id]);
 
   // Reset allocations when user changes the selected group during creation
   const handleGroupChange = (newGid) => {
@@ -128,9 +129,8 @@ export default function ExpenseModal({
     }
   };
 
-  // Seed sensible defaults when switching split method
-  const handleMethodChange = (method) => {
-    setSplitMethod(method);
+  // Helper: fill current split method evenly across included participants
+  const fillEvenly = (method = splitMethod) => {
     const includedIds = members.filter((m) => allocMap[m.user_id]?.included).map((m) => m.user_id);
     const count = includedIds.length || 1;
     const totalNum = Number(amount);
@@ -141,11 +141,11 @@ export default function ExpenseModal({
       includedIds.forEach((uid, idx) => {
         const cur = next[uid] || { included: true, value: '', label: '' };
         if (method === 'percentage') {
-          const base = Math.floor((10000 / count)) / 100;
+          const base = Math.floor(10000 / count) / 100;
           const rem = (100 - base * count).toFixed(2);
           next[uid] = { ...cur, value: idx === 0 ? (base + Number(rem)).toFixed(2) : base.toFixed(2) };
         } else if (method === 'shares') {
-          next[uid] = { ...cur, value: cur.value && Number(cur.value) > 0 ? cur.value : '1' };
+          next[uid] = { ...cur, value: '1' };
         } else if (method === 'exact' || method === 'custom') {
           if (Number.isFinite(totalNum) && totalNum > 0) {
             const factor = Math.pow(10, minorUnits);
@@ -159,6 +159,30 @@ export default function ExpenseModal({
       });
       return next;
     });
+  };
+
+  const clearSplitValues = () => {
+    setAllocMap((prev) => {
+      const next = { ...prev };
+      members.forEach((m) => {
+        const cur = next[m.user_id] || { included: true, value: '', label: '' };
+        next[m.user_id] = { ...cur, value: '' };
+      });
+      return next;
+    });
+  };
+
+  // Switch split method cleanly without carrying stale numbers from another mode
+  const handleMethodChange = (method) => {
+    const prevMethod = splitMethod;
+    setSplitMethod(method);
+    if (method === prevMethod) return;
+    if (method === 'shares') {
+      fillEvenly('shares');
+    } else if (method === 'percentage' || method === 'exact' || method === 'custom') {
+      // Clear stale values from another mode so users clearly enter their own percentages/amounts
+      clearSplitValues();
+    }
   };
 
   const buildAllocationsPayload = () => {
@@ -272,6 +296,25 @@ export default function ExpenseModal({
     });
     return map;
   }, [preview]);
+
+  const splitSummaryText = useMemo(() => {
+    const included = members.filter((m) => allocMap[m.user_id]?.included);
+    const vals = included.map((m) => Number(allocMap[m.user_id]?.value || 0)).map((v) => (Number.isFinite(v) ? v : 0));
+    const sum = vals.reduce((acc, v) => acc + v, 0);
+    if (splitMethod === 'percentage') {
+      const rem = 100 - sum;
+      return `Entered: ${sum.toFixed(2)}% · Remaining: ${rem.toFixed(2)}% (must equal 100%)`;
+    }
+    if (splitMethod === 'shares') {
+      return `Total shares: ${sum % 1 === 0 ? sum : sum.toFixed(2)}`;
+    }
+    if (splitMethod === 'exact' || splitMethod === 'custom') {
+      const totalNum = Number(amount || 0);
+      const rem = (Number.isFinite(totalNum) ? totalNum : 0) - sum;
+      return `Entered: ${formatCurrency(sum, currency)} · Remaining: ${formatCurrency(rem, currency)}`;
+    }
+    return 'Divided evenly across selected participants with exact minor-unit rounding.';
+  }, [members, allocMap, splitMethod, amount, currency]);
 
   const minorUnits = getCurrencyMinorUnits(currency);
   const diffCurrency = selectedGroup && selectedGroup.default_currency !== currency;
@@ -426,7 +469,7 @@ export default function ExpenseModal({
             ) : null}
           </div>
 
-          <div className="mb-4 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+          <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
             {SPLIT_METHODS.map((m) => (
               <button
                 key={m.id}
@@ -441,6 +484,28 @@ export default function ExpenseModal({
                 {m.label}
               </button>
             ))}
+          </div>
+
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="tabular-nums">{splitSummaryText}</span>
+            {splitMethod !== 'equal' && (
+              <span className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fillEvenly(splitMethod)}
+                  className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                >
+                  Fill even
+                </button>
+                <button
+                  type="button"
+                  onClick={clearSplitValues}
+                  className="font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+                >
+                  Clear
+                </button>
+              </span>
+            )}
           </div>
 
           <div className="space-y-2">
