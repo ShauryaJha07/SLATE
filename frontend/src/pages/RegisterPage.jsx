@@ -8,7 +8,7 @@ import { api } from '../lib/api';
 import { COUNTRIES, CURRENCIES } from '../lib/constants';
 
 export default function RegisterPage() {
-  const { register, loginWithGoogle } = useAuth();
+  const { register } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -74,34 +74,6 @@ export default function RegisterPage() {
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(err.message || 'Registration failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGoogleSuccess = async (googlePayload) => {
-    setError('');
-    setLoading(true);
-    try {
-      const body =
-        typeof googlePayload === 'string'
-          ? {
-              credential: googlePayload,
-              country,
-              preferred_currency: preferredCurrency,
-              timezone: browserTz,
-            }
-          : {
-              ...googlePayload,
-              country,
-              preferred_currency: preferredCurrency,
-              timezone: browserTz,
-            };
-      await loginWithGoogle(body);
-      toast.success('Signed in with Google!');
-      navigate('/dashboard', { replace: true });
-    } catch (err) {
-      setError(err.message || 'Google sign-in failed.');
     } finally {
       setLoading(false);
     }
@@ -253,7 +225,7 @@ export default function RegisterPage() {
           <div className="mt-5">
             <GoogleSignInButton
               label="Continue with Google"
-              onSuccess={handleGoogleSuccess}
+              signupPrefs={{ country, preferred_currency: preferredCurrency, timezone: browserTz }}
               onError={(msg) => setError(msg)}
             />
           </div>

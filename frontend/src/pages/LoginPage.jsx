@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import BrandMark from '../components/BrandMark';
-import GoogleSignInButton from '../components/GoogleSignInButton';
+import GoogleSignInButton, { consumeGoogleRedirectHash } from '../components/GoogleSignInButton';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
@@ -19,6 +19,31 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const result = consumeGoogleRedirectHash();
+    if (!result) return;
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    const tz = (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      } catch {
+        return 'UTC';
+      }
+    })();
+    setLoading(true);
+    loginWithGoogle({ ...result, timezone: result.timezone || tz })
+      .then(() => {
+        toast.success('Signed in with Google.');
+        navigate(redirectTo, { replace: true });
+      })
+      .catch((err) => setError(err.message || 'Google sign-in failed.'))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -29,31 +54,6 @@ export default function LoginPage() {
       navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(err.message || 'Sign in failed. Please check your credentials.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGoogleSuccess = async (googlePayload) => {
-    setError('');
-    setLoading(true);
-    try {
-      const tz = (() => {
-        try {
-          return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        } catch {
-          return 'UTC';
-        }
-      })();
-      const body =
-        typeof googlePayload === 'string'
-          ? { credential: googlePayload, timezone: tz }
-          : { ...googlePayload, timezone: tz };
-      await loginWithGoogle(body);
-      toast.success('Signed in with Google.');
-      navigate(redirectTo, { replace: true });
-    } catch (err) {
-      setError(err.message || 'Google sign-in failed.');
     } finally {
       setLoading(false);
     }
@@ -133,7 +133,6 @@ export default function LoginPage() {
           <div className="mt-5">
             <GoogleSignInButton
               label="Continue with Google"
-              onSuccess={handleGoogleSuccess}
               onError={(msg) => setError(msg)}
             />
           </div>
