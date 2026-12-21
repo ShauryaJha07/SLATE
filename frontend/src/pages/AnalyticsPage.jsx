@@ -64,7 +64,6 @@ export default function AnalyticsPage() {
       .getDashboard(currency)
       .then((res) => {
         setData(res);
-        if (!currency && res.active_currency) setCurrency(res.active_currency);
       })
       .finally(() => setLoading(false));
   }, [currency]);

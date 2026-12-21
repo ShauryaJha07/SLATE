@@ -39,6 +39,10 @@ const SECONDARY_ITEMS = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
+let lastBadgeFetchAt = 0;
+let cachedBadgeCounts = { unread: 0, invites: 0 };
+const BADGE_CACHE_TTL_MS = 30000;
+
 export default function Layout({ children, title, subtitle, actions }) {
   const { user, logout } = useAuth();
   const { isDark, toggle } = useTheme();
@@ -46,27 +50,43 @@ export default function Layout({ children, title, subtitle, actions }) {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [inviteCount, setInviteCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(cachedBadgeCounts.unread);
+  const [inviteCount, setInviteCount] = useState(cachedBadgeCounts.invites);
 
-  const refreshUnread = useCallback(() => {
+  const refreshUnread = useCallback((force = false) => {
+    const now = Date.now();
+    if (!force && lastBadgeFetchAt > 0 && now - lastBadgeFetchAt < BADGE_CACHE_TTL_MS) {
+      setUnreadCount(cachedBadgeCounts.unread);
+      setInviteCount(cachedBadgeCounts.invites);
+      return;
+    }
+    lastBadgeFetchAt = now;
     api
       .listNotifications(true)
-      .then((res) => setUnreadCount(res.unread_count || 0))
+      .then((res) => {
+        const count = res.unread_count || 0;
+        cachedBadgeCounts = { ...cachedBadgeCounts, unread: count };
+        setUnreadCount(count);
+      })
       .catch(() => {});
     api
       .listMyInvitations()
-      .then((res) => setInviteCount(res.total || 0))
+      .then((res) => {
+        const count = res.total || 0;
+        cachedBadgeCounts = { ...cachedBadgeCounts, invites: count };
+        setInviteCount(count);
+      })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    refreshUnread();
+    refreshUnread(false);
   }, [location.pathname, refreshUnread]);
 
   useEffect(() => {
-    window.addEventListener('slate:notifications-updated', refreshUnread);
-    return () => window.removeEventListener('slate:notifications-updated', refreshUnread);
+    const onForceRefresh = () => refreshUnread(true);
+    window.addEventListener('slate:notifications-updated', onForceRefresh);
+    return () => window.removeEventListener('slate:notifications-updated', onForceRefresh);
   }, [refreshUnread]);
 
   useEffect(() => {
@@ -81,6 +101,8 @@ export default function Layout({ children, title, subtitle, actions }) {
   }, []);
 
   const handleLogout = async () => {
+    lastBadgeFetchAt = 0;
+    cachedBadgeCounts = { unread: 0, invites: 0 };
     await logout();
     navigate('/login');
   };

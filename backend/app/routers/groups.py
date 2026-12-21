@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.core.deps import (
@@ -42,16 +42,17 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def _serialize_group(db: Session, group: Group, viewer_id: int, *, include_details: bool = False) -> dict:
-    memberships = db.query(GroupMember).filter(GroupMember.group_id == group.id).all()
+def _build_group_payload(
+    group: Group,
+    viewer_id: int,
+    memberships: list[GroupMember],
+    users_map: dict[int, User],
+    exp_rows: list[Expense],
+    stl_rows: list[Settlement],
+    invites: list[Invitation] | None = None,
+) -> dict:
     member_ids = [m.user_id for m in memberships]
-    users_rows = db.query(User).filter(User.id.in_(member_ids)).all() if member_ids else []
-    users_map = {u.id: u for u in users_rows}
-
     viewer_role = next((m.role for m in memberships if m.user_id == viewer_id), "member")
-
-    exp_rows = db.query(Expense).filter(Expense.group_id == group.id).all()
-    stl_rows = db.query(Settlement).filter(Settlement.group_id == group.id).all()
 
     spend_by_currency: dict[str, int] = defaultdict(int)
     for e in exp_rows:
@@ -130,13 +131,7 @@ def _serialize_group(db: Session, group: Group, viewer_id: int, *, include_detai
         "updated_at": group.updated_at,
     }
 
-    if include_details:
-        invites = (
-            db.query(Invitation)
-            .filter(Invitation.group_id == group.id, Invitation.status == "pending")
-            .order_by(Invitation.created_at.desc())
-            .all()
-        )
+    if invites is not None:
         result["pending_invitations"] = [
             {
                 "id": inv.id,
@@ -150,6 +145,73 @@ def _serialize_group(db: Session, group: Group, viewer_id: int, *, include_detai
             for inv in invites
         ]
     return result
+
+
+def _serialize_group(db: Session, group: Group, viewer_id: int, *, include_details: bool = False) -> dict:
+    memberships = db.query(GroupMember).filter(GroupMember.group_id == group.id).all()
+    member_ids = [m.user_id for m in memberships]
+    users_rows = db.query(User).filter(User.id.in_(member_ids)).all() if member_ids else []
+    users_map = {u.id: u for u in users_rows}
+    exp_rows = (
+        db.query(Expense)
+        .options(selectinload(Expense.allocations))
+        .filter(Expense.group_id == group.id)
+        .all()
+    )
+    stl_rows = db.query(Settlement).filter(Settlement.group_id == group.id).all()
+    invites = None
+    if include_details:
+        invites = (
+            db.query(Invitation)
+            .filter(Invitation.group_id == group.id, Invitation.status == "pending")
+            .order_by(Invitation.created_at.desc())
+            .all()
+        )
+    return _build_group_payload(group, viewer_id, memberships, users_map, exp_rows, stl_rows, invites)
+
+
+def _serialize_groups_bulk(db: Session, groups: list[Group], viewer_id: int) -> list[dict]:
+    """Serialize many groups in 4 constant SQL queries (eliminates N+1 latency)."""
+    if not groups:
+        return []
+    gids = [g.id for g in groups]
+
+    members_by_group: dict[int, list[GroupMember]] = defaultdict(list)
+    all_member_ids: set[int] = set()
+    for m in db.query(GroupMember).filter(GroupMember.group_id.in_(gids)).all():
+        members_by_group[m.group_id].append(m)
+        all_member_ids.add(m.user_id)
+
+    users_map = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(all_member_ids)).all()}
+        if all_member_ids
+        else {}
+    )
+
+    exps_by_group: dict[int, list[Expense]] = defaultdict(list)
+    for e in (
+        db.query(Expense)
+        .options(selectinload(Expense.allocations))
+        .filter(Expense.group_id.in_(gids))
+        .all()
+    ):
+        exps_by_group[e.group_id].append(e)
+
+    stls_by_group: dict[int, list[Settlement]] = defaultdict(list)
+    for s in db.query(Settlement).filter(Settlement.group_id.in_(gids)).all():
+        stls_by_group[s.group_id].append(s)
+
+    return [
+        _build_group_payload(
+            g,
+            viewer_id,
+            members_by_group[g.id],
+            users_map,
+            exps_by_group[g.id],
+            stls_by_group[g.id],
+        )
+        for g in groups
+    ]
 
 
 @router.get("", dependencies=[Depends(require_scope("read"))])
@@ -175,7 +237,7 @@ def list_groups(
         query = query.filter(Group.name.ilike(pattern) | Group.description.ilike(pattern))
 
     groups = query.order_by(Group.updated_at.desc()).all()
-    return {"groups": [_serialize_group(db, g, user.id) for g in groups], "total": len(groups)}
+    return {"groups": _serialize_groups_bulk(db, groups, user.id), "total": len(groups)}
 
 
 def _create_email_invitation(

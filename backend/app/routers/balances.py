@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_group_membership, require_scope
 from app.database import get_db
@@ -40,7 +40,12 @@ def get_group_balances(
         for u in users_rows
     }
 
-    exp_rows = db.query(Expense).filter(Expense.group_id == group_id).all()
+    exp_rows = (
+        db.query(Expense)
+        .options(selectinload(Expense.allocations))
+        .filter(Expense.group_id == group_id)
+        .all()
+    )
     stl_rows = db.query(Settlement).filter(Settlement.group_id == group_id).all()
 
     ledger_expenses = [

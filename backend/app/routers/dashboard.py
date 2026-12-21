@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_scope
 from app.database import get_db
@@ -63,6 +63,7 @@ def dashboard_summary(
 
     all_expenses = (
         db.query(Expense)
+        .options(selectinload(Expense.allocations))
         .filter(Expense.group_id.in_(group_ids))
         .order_by(Expense.expense_date.desc())
         .all()
@@ -73,6 +74,13 @@ def dashboard_summary(
         .order_by(Settlement.created_at.desc())
         .all()
     )
+    members_by_group: dict[int, list[int]] = defaultdict(list)
+    for g_id, u_id in (
+        db.query(GroupMember.group_id, GroupMember.user_id)
+        .filter(GroupMember.group_id.in_(group_ids))
+        .all()
+    ):
+        members_by_group[g_id].append(u_id)
 
     available_currencies = sorted({e.currency for e in all_expenses} | {g.default_currency for g in groups})
     if currency and currency.upper() in available_currencies:
@@ -88,7 +96,7 @@ def dashboard_summary(
     )
 
     for g in groups:
-        m_ids = [r[0] for r in db.query(GroupMember.user_id).filter(GroupMember.group_id == g.id).all()]
+        m_ids = members_by_group[g.id]
         g_exps = [e for e in all_expenses if e.group_id == g.id]
         g_stls = [s for s in all_settlements if s.group_id == g.id]
         for e in g_exps:

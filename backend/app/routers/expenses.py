@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import asc, desc
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_group_membership, require_scope
 from app.database import get_db
@@ -236,10 +236,33 @@ def list_expenses(
     total = query.count()
     sort_col = getattr(Expense, sort_by)
     order_expr = desc(sort_col) if sort_dir == "desc" else asc(sort_col)
-    rows = query.order_by(order_expr, desc(Expense.id)).offset(offset).limit(limit).all()
+    rows = (
+        query.options(selectinload(Expense.allocations))
+        .order_by(order_expr, desc(Expense.id))
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
 
-    user_cache: dict[int, User] = {}
-    group_cache: dict[int, Group] = {}
+    needed_uids: set[int] = set()
+    needed_gids: set[int] = set()
+    for e in rows:
+        needed_uids.add(e.paid_by_id)
+        needed_uids.add(e.created_by_id)
+        needed_gids.add(e.group_id)
+        for a in e.allocations:
+            needed_uids.add(a.user_id)
+
+    user_cache: dict[int, User] = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(needed_uids)).all()}
+        if needed_uids
+        else {}
+    )
+    group_cache: dict[int, Group] = (
+        {g.id: g for g in db.query(Group).filter(Group.id.in_(needed_gids)).all()}
+        if needed_gids
+        else {}
+    )
     return {
         "expenses": [_serialize_expense(db, e, user_cache, group_cache) for e in rows],
         "total": total,

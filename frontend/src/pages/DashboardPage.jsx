@@ -50,9 +50,6 @@ export default function DashboardPage() {
       const [sumRes, grpRes] = await Promise.all([api.getDashboard(cur), api.listGroups()]);
       setSummary(sumRes);
       setGroups(grpRes.groups || []);
-      if (!cur && sumRes?.active_currency) {
-        setSelectedCurrency(sumRes.active_currency);
-      }
     } catch (err) {
       setError(err.message || 'Could not load dashboard.');
     } finally {
