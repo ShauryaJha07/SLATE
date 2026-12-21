@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
   ArrowLeftRight,
   Check,
   CheckCircle2,
   Copy,
+  FileDown,
   Link2,
   Pencil,
   Plus,
@@ -13,6 +15,7 @@ import {
   Receipt,
   Scale,
   Settings2,
+  Share2,
   Trash2,
   UserPlus,
   Users,
@@ -30,6 +33,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, formatDateTime, formatRelativeTime } from '../lib/format';
+import { buildWhatsAppSummary, printGroupStatement } from '../lib/printStatement';
 
 const TABS = [
   { id: 'expenses', label: 'Expenses', icon: Receipt },
@@ -243,6 +247,14 @@ export default function GroupDetailPage() {
           <Link to="/groups" className="btn-secondary px-3 py-2 text-xs">
             <ArrowLeft className="h-3.5 w-3.5" /> Groups
           </Link>
+          <button
+            type="button"
+            onClick={() => printGroupStatement(group, expenses, balances, tz)}
+            className="btn-secondary px-3 py-2 text-xs"
+            title="Open printable PDF settlement statement"
+          >
+            <FileDown className="h-3.5 w-3.5" /> PDF
+          </button>
           {canManage && (
             <button onClick={() => setShowEditGroup(true)} className="btn-secondary px-3 py-2 text-xs">
               <Pencil className="h-3.5 w-3.5" /> Edit
@@ -481,11 +493,35 @@ export default function GroupDetailPage() {
                         {ledger.explanation?.summary}
                       </p>
                     </div>
-                    {ledger.explanation?.transactions_saved > 0 && (
-                      <span className="rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                        {ledger.explanation.transactions_saved} payment(s) saved
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ledger.explanation?.transactions_saved > 0 && (
+                        <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                          {ledger.explanation.transactions_saved} payment(s) saved
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(buildWhatsAppSummary(group, balances));
+                            toast.success('Summary copied for WhatsApp!');
+                          } catch {
+                            toast.error('Could not copy summary.');
+                          }
+                        }}
+                        className="btn-secondary px-2.5 py-1 text-xs"
+                      >
+                        <Copy className="h-3.5 w-3.5" /> Copy Summary
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(buildWhatsAppSummary(group, balances))}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-secondary px-2.5 py-1 text-xs"
+                      >
+                        <Share2 className="h-3.5 w-3.5 text-green-600 dark:text-green-400" /> WhatsApp
+                      </a>
+                    </div>
                   </div>
 
                   {ledger.simplified_settlements.length === 0 ? (
@@ -706,9 +742,9 @@ export default function GroupDetailPage() {
                   </form>
 
                   {latestInviteUrl && (
-                    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-                      <p className="mb-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                        Share this link (expires in 7 days):
+                    <div className="mt-4 rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] p-3.5 dark:border-[#2A2A2F] dark:bg-[#111113]">
+                      <p className="mb-2 text-xs font-medium text-[#111111] dark:text-neutral-200">
+                        Share this link or scan QR (expires in 7 days):
                       </p>
                       <div className="flex items-center gap-2">
                         <input
@@ -717,8 +753,20 @@ export default function GroupDetailPage() {
                           className="slate-input flex-1 py-1.5 text-xs"
                         />
                         <button type="button" onClick={copyInvite} className="btn-secondary px-2.5 py-1.5">
-                          {copiedInvite ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                          {copiedInvite ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
                         </button>
+                      </div>
+                      <div className="mt-3 flex flex-col items-center rounded-lg border border-[#E5E5E2] bg-white p-3.5 dark:border-[#26262A]">
+                        <QRCodeSVG
+                          value={latestInviteUrl}
+                          size={140}
+                          level="M"
+                          bgColor="#FFFFFF"
+                          fgColor="#111111"
+                        />
+                        <p className="mt-2 text-[11px] text-neutral-500">
+                          Scan to preview &amp; tap Accept
+                        </p>
                       </div>
                     </div>
                   )}

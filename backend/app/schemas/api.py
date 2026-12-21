@@ -45,6 +45,7 @@ class UserPreferencesOut(BaseModel):
     notify_invitations: bool = True
     notify_expenses: bool = True
     notify_settlements: bool = True
+    monthly_budget_minor: Optional[int] = None
 
 
 class UserPreferencesUpdate(BaseModel):
@@ -55,6 +56,7 @@ class UserPreferencesUpdate(BaseModel):
     notify_invitations: Optional[bool] = None
     notify_expenses: Optional[bool] = None
     notify_settlements: Optional[bool] = None
+    monthly_budget_minor: Optional[int] = Field(default=None, ge=0)
 
 
 class UserSummary(BaseModel):
@@ -215,6 +217,7 @@ class ExpenseCreateRequest(BaseModel):
     split_method: Literal["equal", "percentage", "exact", "shares", "custom"] = "equal"
     allocations: list[AllocationInputSchema] = Field(min_length=1)
     expense_date: Optional[datetime] = None
+    recurrence_frequency: Optional[Literal["weekly", "monthly"]] = None
     convert_to_group_currency: bool = True
 
     @field_validator("amount", mode="before")
@@ -236,6 +239,7 @@ class ExpenseUpdateRequest(BaseModel):
     split_method: Optional[Literal["equal", "percentage", "exact", "shares", "custom"]] = None
     allocations: Optional[list[AllocationInputSchema]] = None
     expense_date: Optional[datetime] = None
+    recurrence_frequency: Optional[Literal["weekly", "monthly"]] = None
     convert_to_group_currency: bool = True
 
     @field_validator("amount", mode="before")
@@ -303,3 +307,8 @@ class AiAssistantRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     group_id: Optional[int] = None
     history: list[ChatHistoryItem] = Field(default_factory=list)
+
+
+class ParseExpenseRequest(BaseModel):
+    group_id: int
+    text: str = Field(min_length=2, max_length=400)

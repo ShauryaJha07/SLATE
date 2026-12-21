@@ -9,9 +9,14 @@ from app.config import get_settings
 from app.core.deps import get_current_user, require_group_membership, require_scope
 from app.core.rate_limit import rate_limiter
 from app.database import get_db
-from app.models.entities import User
-from app.schemas.api import AiAssistantRequest
-from app.services.ai_service import AiServiceError, ask_slate_ai, scan_receipt_with_ai
+from app.models.entities import GroupMember, User
+from app.schemas.api import AiAssistantRequest, ParseExpenseRequest
+from app.services.ai_service import (
+    AiServiceError,
+    ask_slate_ai,
+    parse_expense_text_with_ai,
+    scan_receipt_with_ai,
+)
 
 ALLOWED_RECEIPT_MIME_TYPES = {
     "image/jpeg",
@@ -121,5 +126,44 @@ async def scan_receipt(
 
     try:
         return scan_receipt_with_ai(image_bytes, mime)
+    except AiServiceError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+@router.post("/parse-expense", dependencies=[Depends(require_scope("ai"))])
+def parse_expense(
+    payload: ParseExpenseRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Parse a one-line natural-language expense description into structured form fields."""
+    settings = get_settings()
+    allowed, _remaining, retry_after = rate_limiter.check(
+        f"ai:{user.id}", settings.ai_rate_limit_per_minute
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="SLATE AI rate limit exceeded. Please wait a minute before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    group, _membership = require_group_membership(db, payload.group_id, user.id)
+    member_ids = [
+        r[0] for r in db.query(GroupMember.user_id).filter(GroupMember.group_id == group.id).all()
+    ]
+    users_rows = db.query(User).filter(User.id.in_(member_ids)).all() if member_ids else []
+    members_ctx = [
+        {"id": u.id, "full_name": u.full_name, "username": getattr(u, "username", None)}
+        for u in users_rows
+    ]
+
+    try:
+        return parse_expense_text_with_ai(
+            payload.text,
+            current_user_id=user.id,
+            default_currency=group.default_currency,
+            members=members_ctx,
+        )
     except AiServiceError as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})

@@ -72,6 +72,7 @@ class UserPreference(Base):
     notify_invitations: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_expenses: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_settlements: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    monthly_budget_minor: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
@@ -195,6 +196,8 @@ class Expense(Base):
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     expense_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    recurrence_frequency: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    next_recurrence_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow

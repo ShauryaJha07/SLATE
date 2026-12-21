@@ -43,6 +43,7 @@ def serialize_user(user: User) -> UserOut:
         notify_invitations=prefs.notify_invitations if prefs else True,
         notify_expenses=prefs.notify_expenses if prefs else True,
         notify_settlements=prefs.notify_settlements if prefs else True,
+        monthly_budget_minor=getattr(prefs, "monthly_budget_minor", None) if prefs else None,
     )
     return UserOut(
         id=user.id,

@@ -201,6 +201,8 @@ export const api = {
     fd.append('file', file);
     return apiRequest('/api/ai/scan-receipt', { method: 'POST', body: fd, isFormData: true });
   },
+  parseExpense: (groupId, text) =>
+    apiRequest('/api/ai/parse-expense', { method: 'POST', body: { group_id: Number(groupId), text } }),
 
   // API Keys
   listApiKeys: () => apiRequest('/api/api-keys'),

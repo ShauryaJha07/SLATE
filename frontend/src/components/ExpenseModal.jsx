@@ -26,6 +26,7 @@ export default function ExpenseModal({
   const [category, setCategory] = useState('Food');
   const [paidById, setPaidById] = useState('');
   const [expenseDate, setExpenseDate] = useState('');
+  const [recurrence, setRecurrence] = useState('');
   const [description, setDescription] = useState('');
   const [notes, setNotes] = useState('');
   const [splitMethod, setSplitMethod] = useState('equal');
@@ -38,17 +39,57 @@ export default function ExpenseModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // AI Receipt Scanner state
+  // AI Receipt Scanner & Magic Add state
   const receiptInputRef = useRef(null);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState(null);
   const [itemAssignees, setItemAssignees] = useState({});
+  const [magicText, setMagicText] = useState('');
+  const [parsingMagic, setParsingMagic] = useState(false);
 
   const resetScanner = () => {
     setScanning(false);
     setScanResult(null);
     setItemAssignees({});
+    setMagicText('');
+    setParsingMagic(false);
     if (receiptInputRef.current) receiptInputRef.current.value = '';
+  };
+
+  const handleMagicParse = async () => {
+    const trimmed = magicText.trim();
+    if (!trimmed || !groupId) return;
+    setError('');
+    setParsingMagic(true);
+    try {
+      const res = await api.parseExpense(groupId, trimmed);
+      if (res.title) setTitle(res.title);
+      if (res.amount) setAmount(String(res.amount));
+      if (res.currency) setCurrency(res.currency);
+      if (res.category && EXPENSE_CATEGORIES.includes(res.category)) setCategory(res.category);
+      if (res.date) setExpenseDate(res.date);
+      if (res.paid_by_id) setPaidById(String(res.paid_by_id));
+      if (res.notes) setNotes(res.notes);
+      if (Array.isArray(res.participant_ids) && res.participant_ids.length > 0) {
+        const includedSet = new Set(res.participant_ids.map(Number));
+        const nextMap = {};
+        members.forEach((m) => {
+          nextMap[m.user_id] = {
+            included: includedSet.has(m.user_id),
+            value: '',
+            label: '',
+          };
+        });
+        setSplitMethod('equal');
+        setAllocMap(nextMap);
+      }
+      toast.success('Expense auto-filled from your description!');
+      setMagicText('');
+    } catch (err) {
+      setError(err.message || 'Could not parse that expense.');
+    } finally {
+      setParsingMagic(false);
+    }
   };
 
   const handleReceiptSelected = async (e) => {
@@ -183,6 +224,7 @@ export default function ExpenseModal({
       );
       setDescription(initialExpense.description || '');
       setNotes(initialExpense.notes || '');
+      setRecurrence(initialExpense.recurrence_frequency || '');
       setSplitMethod(initialExpense.split_method || 'equal');
       setConvertToGroup(true);
 
@@ -214,6 +256,7 @@ export default function ExpenseModal({
           : String(grp?.members?.[0]?.user_id || user?.id || '')
       );
       setExpenseDate(new Date().toISOString().slice(0, 10));
+      setRecurrence('');
       setDescription('');
       setNotes('');
       setSplitMethod('equal');
@@ -384,6 +427,7 @@ export default function ExpenseModal({
       split_method: splitMethod,
       allocations,
       expense_date: expenseDate ? `${expenseDate}T12:00:00Z` : null,
+      recurrence_frequency: recurrence || null,
       convert_to_group_currency: convertToGroup,
     };
 
@@ -494,6 +538,31 @@ export default function ExpenseModal({
                   {scanning ? 'Scanning...' : scanResult ? 'Rescan' : 'Scan Receipt'}
                 </button>
               </div>
+            </div>
+
+            {/* Magic Add one-line natural-language bar */}
+            <div className="mt-2.5 flex items-center gap-2 border-t border-[#E5E5E2] pt-2.5 dark:border-[#242428]">
+              <input
+                type="text"
+                value={magicText}
+                onChange={(e) => setMagicText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleMagicParse();
+                  }
+                }}
+                placeholder='Or type: "Dinner 1800 paid by me split with Rahul"'
+                className="slate-input flex-1 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleMagicParse}
+                disabled={parsingMagic || !magicText.trim()}
+                className="btn-primary shrink-0 px-3 py-1.5 text-xs"
+              >
+                {parsingMagic ? 'Filling...' : 'Magic Fill'}
+              </button>
             </div>
 
             {scanResult?.items?.length > 0 && (
@@ -649,7 +718,7 @@ export default function ExpenseModal({
           </label>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="slate-label">Paid By</label>
             <select
@@ -674,6 +743,18 @@ export default function ExpenseModal({
               onChange={(e) => setExpenseDate(e.target.value)}
               required
             />
+          </div>
+          <div>
+            <label className="slate-label">Repeat</label>
+            <select
+              className="slate-input"
+              value={recurrence}
+              onChange={(e) => setRecurrence(e.target.value)}
+            >
+              <option value="">Does not repeat</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
           </div>
         </div>
 

@@ -1,9 +1,10 @@
 """Expense management endpoints with 5 exact splitting methods & FX snapshots."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
+import calendar
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import asc, desc
@@ -109,9 +110,104 @@ def _serialize_expense(db: Session, expense: Expense, user_cache: dict[int, User
             for a in sorted(expense.allocations, key=lambda x: x.user_id)
         ],
         "expense_date": expense.expense_date,
+        "recurrence_frequency": getattr(expense, "recurrence_frequency", None),
+        "next_recurrence_date": getattr(expense, "next_recurrence_date", None),
         "created_at": expense.created_at,
         "updated_at": expense.updated_at,
     }
+
+
+def _compute_next_recurrence(base_dt: datetime, frequency: Optional[str]) -> Optional[datetime]:
+    if not frequency:
+        return None
+    if base_dt.tzinfo is None:
+        base_dt = base_dt.replace(tzinfo=timezone.utc)
+    if frequency == "weekly":
+        return base_dt + timedelta(days=7)
+    if frequency == "monthly":
+        year = base_dt.year + (1 if base_dt.month == 12 else 0)
+        month = 1 if base_dt.month == 12 else base_dt.month + 1
+        max_day = calendar.monthrange(year, month)[1]
+        return base_dt.replace(year=year, month=month, day=min(base_dt.day, max_day))
+    return None
+
+
+def _process_due_recurring_for_groups(db: Session, group_ids: list[int]) -> int:
+    """Materialize any due recurring expenses for the given groups (zero overhead if none due)."""
+    if not group_ids:
+        return 0
+    now = datetime.now(timezone.utc)
+    due_rows = (
+        db.query(Expense)
+        .options(selectinload(Expense.allocations))
+        .filter(
+            Expense.group_id.in_(group_ids),
+            Expense.recurrence_frequency.isnot(None),
+            Expense.next_recurrence_date.isnot(None),
+            Expense.next_recurrence_date <= now,
+        )
+        .all()
+    )
+    if not due_rows:
+        return 0
+
+    created = 0
+    for tmpl in due_rows:
+        # Cap catch-up to at most 6 occurrences per template per pass for safety
+        loops = 0
+        next_dt = tmpl.next_recurrence_date
+        if next_dt and next_dt.tzinfo is None:
+            next_dt = next_dt.replace(tzinfo=timezone.utc)
+        while next_dt and next_dt <= now and loops < 6:
+            loops += 1
+            clone = Expense(
+                group_id=tmpl.group_id,
+                title=tmpl.title,
+                description=tmpl.description,
+                notes=(tmpl.notes or f"Auto-created from {tmpl.recurrence_frequency} recurring bill."),
+                category=tmpl.category,
+                amount_minor=tmpl.amount_minor,
+                currency=tmpl.currency,
+                currency_minor_units=tmpl.currency_minor_units,
+                group_currency=tmpl.group_currency,
+                converted_amount_minor=tmpl.converted_amount_minor,
+                exchange_rate_used=tmpl.exchange_rate_used,
+                exchange_rate_source=tmpl.exchange_rate_source,
+                exchange_rate_fetched_at=tmpl.exchange_rate_fetched_at,
+                split_method=tmpl.split_method,
+                paid_by_id=tmpl.paid_by_id,
+                created_by_id=tmpl.created_by_id,
+                expense_date=next_dt,
+            )
+            db.add(clone)
+            db.flush()
+            for a in tmpl.allocations:
+                db.add(ExpenseParticipant(expense_id=clone.id, user_id=a.user_id, included=True))
+                db.add(
+                    ExpenseAllocation(
+                        expense_id=clone.id,
+                        user_id=a.user_id,
+                        share_minor=a.share_minor,
+                        input_value=a.input_value,
+                        label=a.label,
+                    )
+                )
+            log_activity(
+                db,
+                group_id=tmpl.group_id,
+                actor_id=tmpl.created_by_id,
+                event_type="expense_recurring_created",
+                summary=f"Recurring bill '{tmpl.title}' ({format_money(tmpl.amount_minor, tmpl.currency)}) was logged automatically.",
+                entity_type="expense",
+                entity_id=clone.id,
+            )
+            next_dt = _compute_next_recurrence(next_dt, tmpl.recurrence_frequency)
+            created += 1
+        tmpl.next_recurrence_date = next_dt
+
+    if created:
+        db.commit()
+    return created
 
 
 def _resolve_fx_snapshot(
@@ -191,6 +287,8 @@ def list_expenses(
     ]
     if not member_group_ids:
         return {"expenses": [], "total": 0}
+
+    _process_due_recurring_for_groups(db, member_group_ids)
 
     query = db.query(Expense).filter(Expense.group_id.in_(member_group_ids))
     if group_id is not None:
@@ -337,6 +435,8 @@ def create_expense(
         paid_by_id=payload.paid_by_id,
         created_by_id=user.id,
         expense_date=exp_date,
+        recurrence_frequency=payload.recurrence_frequency,
+        next_recurrence_date=_compute_next_recurrence(exp_date, payload.recurrence_frequency),
     )
     db.add(expense)
     db.flush()
@@ -507,6 +607,12 @@ def update_expense(
                     label=res.label,
                 )
             )
+
+    if "recurrence_frequency" in payload.model_fields_set:
+        expense.recurrence_frequency = payload.recurrence_frequency
+        expense.next_recurrence_date = _compute_next_recurrence(
+            expense.expense_date, payload.recurrence_frequency
+        )
 
     formatted_amt = format_money(expense.amount_minor, expense.currency)
     log_activity(

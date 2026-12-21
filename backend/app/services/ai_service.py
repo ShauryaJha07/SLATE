@@ -557,3 +557,145 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
         "notes": str(parsed.get("notes") or "").strip()[:300] or None,
         "model": model,
     }
+
+
+MAGIC_EXPENSE_INSTRUCTION = """You parse a short natural-language expense description into strict JSON for SLATE.
+Return ONLY a valid JSON object matching:
+{
+  "title": "Short clean title (e.g. Dinner, Uber, Rent)",
+  "amount": 0.00,
+  "currency": "3-letter ISO code (default to provided default_currency unless another currency like USD/EUR/$ is explicitly mentioned)",
+  "category": "One of: Food, Restaurants, Accommodation, Transportation, Shopping, Entertainment, Travel, Utilities, Rent, Healthcare, Education, Other",
+  "date": "YYYY-MM-DD (resolve 'today'/'yesterday' relative to today_date)",
+  "paid_by_id": 123,
+  "participant_ids": [123, 456],
+  "split_method": "equal",
+  "notes": "Brief optional note or null"
+}
+RULES:
+- "me" or "I" always maps to current_user_id.
+- Match member names fuzzily (first name or @username) strictly against the provided members list. NEVER invent user IDs.
+- If no payer is mentioned, set paid_by_id to current_user_id.
+- If no participants are mentioned (or "everyone"/"all"), include ALL member IDs from members.
+- Respond ONLY with raw JSON, no markdown code fences.
+"""
+
+
+def parse_expense_text_with_ai(
+    text: str,
+    *,
+    current_user_id: int,
+    default_currency: str,
+    members: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Parse a one-line natural-language expense into structured fields via Gemini."""
+    from app.services.money import SUPPORTED_CURRENCIES
+
+    settings = get_settings()
+    api_key = settings.resolved_gemini_api_key()
+    if not api_key:
+        raise AiServiceError(
+            "Magic Add AI is not configured (missing GEMINI_API_KEY on backend).",
+            status_code=503,
+        )
+
+    model = settings.gemini_model.strip() or "gemini-3.5-flash-lite"
+
+    try:
+        from google import genai
+        from google.genai import errors as genai_errors
+        from google.genai import types as genai_types
+    except ImportError as exc:
+        raise AiServiceError("google-genai SDK is not installed on the backend.", status_code=503) from exc
+
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    valid_ids = {int(m["id"]) for m in members}
+
+    prompt = json.dumps(
+        {
+            "today_date": today_str,
+            "current_user_id": current_user_id,
+            "default_currency": default_currency,
+            "members": members,
+            "expense_text": text.strip(),
+        },
+        indent=2,
+    )
+
+    try:
+        client = genai.Client(
+            api_key=api_key,
+            http_options=genai_types.HttpOptions(
+                api_version="v1beta",
+                timeout=int(max(settings.gemini_timeout_seconds, 25) * 1000),
+            ),
+        )
+        response = client.models.generate_content(
+            model=model,
+            contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=prompt)])],
+            config=genai_types.GenerateContentConfig(
+                system_instruction=MAGIC_EXPENSE_INSTRUCTION,
+                temperature=0.1,
+                max_output_tokens=512,
+                response_mime_type="application/json",
+            ),
+        )
+        raw_text = (response.text or "").strip()
+        if not raw_text:
+            raise ValueError("Empty response")
+        parsed = json.loads(_strip_json_fences(raw_text))
+    except genai_errors.APIError as exc:
+        code = getattr(exc, "code", 502) or 502
+        if code == 429:
+            raise AiServiceError("Gemini rate limit reached. Please try again shortly.", status_code=429) from exc
+        raise AiServiceError(f"Gemini API returned HTTP {code}.", status_code=502) from exc
+    except json.JSONDecodeError as exc:
+        raise AiServiceError("Could not understand that expense line. Try including title and amount.", status_code=400) from exc
+    except AiServiceError:
+        raise
+    except Exception as exc:
+        raise AiServiceError(f"Magic Add failed ({exc.__class__.__name__}).", status_code=502) from exc
+
+    title = str(parsed.get("title") or "").strip()[:120] or text.strip()[:60]
+    try:
+        amt = float(parsed.get("amount") or 0)
+    except (TypeError, ValueError):
+        amt = 0.0
+    if amt <= 0:
+        raise AiServiceError("Could not detect a valid expense amount. Try e.g. 'Dinner 1200 split with Rahul'.", status_code=400)
+
+    raw_cur = str(parsed.get("currency") or default_currency).strip().upper()[:3]
+    currency = raw_cur if raw_cur in SUPPORTED_CURRENCIES else default_currency
+    raw_cat = str(parsed.get("category") or "Other").strip()
+    category = raw_cat if raw_cat in RECEIPT_SCAN_CATEGORIES else "Other"
+
+    paid_by = parsed.get("paid_by_id")
+    paid_by_id = int(paid_by) if isinstance(paid_by, (int, float)) and int(paid_by) in valid_ids else current_user_id
+
+    raw_parts = parsed.get("participant_ids") or []
+    part_ids = [int(p) for p in raw_parts if isinstance(p, (int, float)) and int(p) in valid_ids]
+    if not part_ids:
+        part_ids = sorted(valid_ids)
+
+    date_val = parsed.get("date")
+    clean_date = today_str
+    if isinstance(date_val, str) and len(date_val.strip()) >= 10:
+        candidate = date_val.strip()[:10]
+        try:
+            datetime.strptime(candidate, "%Y-%m-%d")
+            clean_date = candidate
+        except ValueError:
+            clean_date = today_str
+
+    return {
+        "title": title,
+        "amount": f"{round(amt, 2):.2f}",
+        "currency": currency,
+        "category": category,
+        "date": clean_date,
+        "paid_by_id": paid_by_id,
+        "participant_ids": part_ids,
+        "split_method": "equal",
+        "notes": str(parsed.get("notes") or "").strip()[:240] or None,
+        "model": model,
+    }

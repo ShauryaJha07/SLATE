@@ -221,6 +221,57 @@ export default function DashboardPage() {
                 </p>
               </div>
             </div>
+
+            {/* Optional Personal Monthly Budget bar */}
+            {user?.preferences?.monthly_budget_minor > 0 && (() => {
+              const budgetMinor = user.preferences.monthly_budget_minor;
+              const budgetMajor = budgetMinor / 100;
+              const nowMonth = new Date().toISOString().slice(0, 7);
+              const thisMonthEntry = (summary?.monthly_summary || []).find(
+                (m) => m.month === nowMonth
+              );
+              const spentMajor = Number(thisMonthEntry?.amount || 0);
+              const pct = Math.min(100, Math.round((spentMajor / budgetMajor) * 100));
+              const isOver = spentMajor >= budgetMajor;
+              const isWarn = !isOver && pct >= 80;
+              return (
+                <div className="border-t border-[#EFEFEB] px-6 py-3.5 dark:border-[#242428]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-neutral-600 dark:text-neutral-300">
+                      Monthly budget ({nowMonth})
+                      {isOver && (
+                        <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#DC2626] dark:bg-red-500/15 dark:text-[#F87171]">
+                          Over limit
+                        </span>
+                      )}
+                      {isWarn && (
+                        <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                          {pct}% used
+                        </span>
+                      )}
+                    </span>
+                    <span className="tabular-nums text-neutral-500 dark:text-neutral-400">
+                      <strong className="text-[#111111] dark:text-white">
+                        {formatCurrency(spentMajor, activeCur)}
+                      </strong>{' '}
+                      / {formatCurrency(budgetMajor, activeCur)}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EFEFEB] dark:bg-[#242428]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        isOver
+                          ? 'bg-[#DC2626]'
+                          : isWarn
+                          ? 'bg-amber-500'
+                          : 'bg-[#111111] dark:bg-[#F4F4F5]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </section>
 
           {groups.length === 0 ? (

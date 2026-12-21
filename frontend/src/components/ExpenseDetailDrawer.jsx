@@ -67,6 +67,14 @@ export default function ExpenseDetailDrawer({
                   </span>
                   <span>·</span>
                   <span className="capitalize">{expense.split_method} split</span>
+                  {expense.recurrence_frequency && (
+                    <>
+                      <span>·</span>
+                      <span className="rounded-md border border-[#E5E5E2] bg-[#F7F7F5] px-2 py-0.5 font-medium capitalize text-[#111111] dark:border-[#2A2A2F] dark:bg-[#1E1E22] dark:text-neutral-200">
+                        Repeats {expense.recurrence_frequency}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <h2 className="mt-3 text-xl font-semibold tracking-[-0.02em] text-[#111111] dark:text-white">

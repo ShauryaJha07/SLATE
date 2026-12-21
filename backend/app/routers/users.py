@@ -133,6 +133,9 @@ def update_me(
             val = getattr(payload.preferences, field)
             if val is not None:
                 setattr(prefs, field, val)
+        if "monthly_budget_minor" in payload.preferences.model_fields_set:
+            mb = payload.preferences.monthly_budget_minor
+            prefs.monthly_budget_minor = mb if (mb is not None and mb > 0) else None
 
     db.commit()
     db.refresh(user)

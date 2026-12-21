@@ -20,6 +20,11 @@ export default function SettingsPage() {
   const [upiId, setUpiId] = useState(user?.upi_id || '');
   const [country, setCountry] = useState(user?.country || 'IN');
   const [currency, setCurrency] = useState(user?.preferred_currency || 'INR');
+  const [monthlyBudget, setMonthlyBudget] = useState(
+    user?.preferences?.monthly_budget_minor
+      ? String(user.preferences.monthly_budget_minor / 100)
+      : ''
+  );
   const [timezone, setTimezone] = useState(user?.preferences?.timezone || 'UTC');
   const [language, setLanguage] = useState(user?.preferences?.language || 'en');
   const [notifyInvitations, setNotifyInvitations] = useState(
@@ -70,6 +75,10 @@ export default function SettingsPage() {
           notify_invitations: notifyInvitations,
           notify_expenses: notifyExpenses,
           notify_settlements: notifySettlements,
+          monthly_budget_minor:
+            monthlyBudget.trim() && Number(monthlyBudget) > 0
+              ? Math.round(Number(monthlyBudget) * 100)
+              : 0,
         },
       });
       setUser(updated);
@@ -274,6 +283,22 @@ export default function SettingsPage() {
               />
               <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
                 Shown only to fellow group members so they can pay you directly via GPay / PhonePe / Paytm QR.
+              </p>
+            </div>
+
+            <div>
+              <label className="slate-label">Monthly Budget Limit (Optional · {currency})</label>
+              <input
+                type="number"
+                min="0"
+                step="100"
+                className="slate-input tabular-nums"
+                value={monthlyBudget}
+                onChange={(e) => setMonthlyBudget(e.target.value)}
+                placeholder="e.g. 15000 (shows progress alert on Dashboard)"
+              />
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                Leave blank to disable budget tracking. Turns amber at 80% and red at 100%.
               </p>
             </div>
 
