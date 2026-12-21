@@ -16,6 +16,7 @@ import {
   YAxis,
 } from 'recharts';
 import Layout from '../components/Layout';
+import ChartTooltip from '../components/ChartTooltip';
 import EmptyState from '../components/EmptyState';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -238,8 +239,8 @@ export default function AnalyticsPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                   <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
-                  <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Line type="monotone" dataKey="amount" stroke="#4F46E5" strokeWidth={2.2} dot={{ r: 3.5 }} />
+                  <Tooltip content={<ChartTooltip currency={activeCur} />} />
+                  <Line type="monotone" dataKey="amount" name="Spent" stroke="#6366F1" strokeWidth={2.2} dot={{ r: 3.5 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -259,13 +260,14 @@ export default function AnalyticsPage() {
                     innerRadius={52}
                     outerRadius={90}
                     paddingAngle={2}
+                    strokeWidth={0}
                   >
                     {data.spending_by_category.map((_e, idx) => (
                       <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Legend />
+                  <Tooltip content={<ChartTooltip currency={activeCur} />} />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -281,8 +283,8 @@ export default function AnalyticsPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                   <XAxis type="number" tick={{ fontSize: 12, fill: '#64748B' }} />
                   <YAxis dataKey="group_name" type="category" width={120} tick={{ fontSize: 12, fill: '#64748B' }} />
-                  <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Bar dataKey="amount" fill="#18181B" radius={[0, 4, 4, 0]} maxBarSize={32} />
+                  <Tooltip cursor={{ fill: 'rgba(113,113,122,0.10)' }} content={<ChartTooltip currency={activeCur} />} />
+                  <Bar dataKey="amount" name="Total" fill="#0EA5E9" radius={[0, 4, 4, 0]} maxBarSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -298,8 +300,8 @@ export default function AnalyticsPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                   <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748B' }} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
-                  <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Bar dataKey="amount" fill="#4F46E5" radius={[4, 4, 0, 0]} maxBarSize={42} />
+                  <Tooltip cursor={{ fill: 'rgba(113,113,122,0.10)' }} content={<ChartTooltip currency={activeCur} />} />
+                  <Bar dataKey="amount" name="Paid" fill="#6366F1" radius={[4, 4, 0, 0]} maxBarSize={42} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -316,10 +318,10 @@ export default function AnalyticsPage() {
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
                     <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} />
                     <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
-                    <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                    <Legend />
-                    <Bar dataKey="completed" name="Completed" fill="#15803D" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                    <Bar dataKey="pending" name="Pending" fill="#D97706" radius={[6, 6, 0, 0]} />
+                    <Tooltip cursor={{ fill: 'rgba(113,113,122,0.10)' }} content={<ChartTooltip currency={activeCur} />} />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar dataKey="completed" name="Completed" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="pending" name="Pending" fill="#F59E0B" radius={[4, 4, 0, 0]} maxBarSize={36} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

@@ -160,7 +160,7 @@ export default function SettingsPage() {
                 className="h-16 w-16 rounded-2xl object-cover"
               />
             ) : (
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-navy-900 text-lg font-bold text-white dark:bg-emerald-600">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#111111] text-lg font-semibold text-white dark:bg-[#F4F4F5] dark:text-[#111111]">
                 {getInitials(user?.full_name)}
               </div>
             )}

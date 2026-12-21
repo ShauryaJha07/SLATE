@@ -96,7 +96,7 @@ export default function JoinGroupPage() {
 
         {state.status === 'loading' && (
           <>
-            <div className="mx-auto h-9 w-9 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#111111] border-t-transparent dark:border-[#F4F4F5] dark:border-t-transparent" />
             <p className="mt-4 text-sm text-slate-500">Loading group invitation...</p>
           </>
         )}

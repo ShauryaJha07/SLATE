@@ -130,7 +130,7 @@ export default function AssistantPage() {
               <div
                 className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[75%] ${
                   m.role === 'user'
-                    ? 'bg-navy-900 text-white dark:bg-emerald-600'
+                    ? 'bg-[#111111] text-white dark:bg-[#F4F4F5] dark:text-[#111111]'
                     : m.isError
                     ? 'border border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200'
                     : 'bg-slate-100 text-slate-800 dark:bg-navy-800 dark:text-slate-100'

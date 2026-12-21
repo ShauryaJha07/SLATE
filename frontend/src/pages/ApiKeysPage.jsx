@@ -263,10 +263,10 @@ print(resp.json()["groups"])`,
                   key={tab.id}
                   type="button"
                   onClick={() => setSnippetLang(tab.id)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                     snippetLang === tab.id
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-navy-800 dark:text-slate-300'
+                      ? 'bg-[#111111] text-white dark:bg-[#F4F4F5] dark:text-[#111111]'
+                      : 'bg-[#F2F2EE] text-neutral-600 hover:bg-[#E7E7E2] dark:bg-[#222226] dark:text-neutral-300 dark:hover:bg-[#2C2C31]'
                   }`}
                 >
                   {tab.label}

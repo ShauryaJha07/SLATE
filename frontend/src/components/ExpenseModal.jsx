@@ -477,7 +477,7 @@ export default function ExpenseModal({
                 onClick={() => handleMethodChange(m.id)}
                 className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
                   splitMethod === m.id
-                    ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                    ? 'border-[#111111] bg-[#111111] text-white dark:border-[#F4F4F5] dark:bg-[#F4F4F5] dark:text-[#111111]'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-navy-900 dark:text-slate-300'
                 }`}
               >

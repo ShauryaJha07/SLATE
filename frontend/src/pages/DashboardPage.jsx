@@ -22,6 +22,7 @@ import EmptyState from '../components/EmptyState';
 import GroupModal from '../components/GroupModal';
 import ExpenseModal from '../components/ExpenseModal';
 import ExpenseDetailDrawer from '../components/ExpenseDetailDrawer';
+import ChartTooltip from '../components/ChartTooltip';
 import PendingInvitationsCard from '../components/PendingInvitationsCard';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -436,16 +437,10 @@ export default function DashboardPage() {
                           <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#71717A' }} axisLine={false} tickLine={false} />
                           <YAxis tick={{ fontSize: 11, fill: '#71717A' }} axisLine={false} tickLine={false} />
                           <Tooltip
-                            formatter={(val) => [formatCurrency(val, activeCur), 'Spent']}
-                            contentStyle={{
-                              borderRadius: '8px',
-                              border: '1px solid #26262A',
-                              backgroundColor: '#111113',
-                              color: '#F4F4F5',
-                              fontSize: '12px',
-                            }}
+                            cursor={{ fill: 'rgba(113,113,122,0.10)' }}
+                            content={<ChartTooltip currency={activeCur} />}
                           />
-                          <Bar dataKey="amount" fill="#4F46E5" radius={[4, 4, 0, 0]} maxBarSize={42} />
+                          <Bar dataKey="amount" name="Spent" fill="#6366F1" radius={[4, 4, 0, 0]} maxBarSize={42} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -477,16 +472,7 @@ export default function DashboardPage() {
                               <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                             ))}
                           </Pie>
-                          <Tooltip
-                            formatter={(val) => formatCurrency(val, activeCur)}
-                            contentStyle={{
-                              borderRadius: '8px',
-                              border: '1px solid #26262A',
-                              backgroundColor: '#111113',
-                              color: '#F4F4F5',
-                              fontSize: '12px',
-                            }}
-                          />
+                          <Tooltip content={<ChartTooltip currency={activeCur} />} />
                         </PieChart>
                       </ResponsiveContainer>
                     </div>

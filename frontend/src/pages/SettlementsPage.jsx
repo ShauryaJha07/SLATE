@@ -75,10 +75,10 @@ export default function SettlementsPage() {
           <button
             key={item.label}
             onClick={() => setStatusFilter(item.value)}
-            className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+            className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition-colors ${
               statusFilter === item.value
-                ? 'border-emerald-600 bg-emerald-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-navy-900 dark:text-slate-300'
+                ? 'border-[#111111] bg-[#111111] text-white dark:border-[#F4F4F5] dark:bg-[#F4F4F5] dark:text-[#111111]'
+                : 'border-[#E0E0DC] bg-white text-neutral-600 hover:bg-[#F5F5F3] dark:border-[#2A2A2F] dark:bg-[#161618] dark:text-neutral-300 dark:hover:bg-[#222226]'
             }`}
           >
             {item.label}

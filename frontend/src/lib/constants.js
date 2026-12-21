@@ -142,13 +142,14 @@ export const COMMON_TIMEZONES = [
   'Africa/Johannesburg',
 ];
 
+// High-contrast editorial chart colors legible on BOTH light (#FFFFFF) and dark (#161618) surfaces
 export const CHART_COLORS = [
-  '#111111', // editorial ink
-  '#4F46E5', // indigo
-  '#15803D', // forest
-  '#D97706', // amber
-  '#DC2626', // crimson
-  '#0284C7', // steel blue
-  '#7C3AED', // plum
-  '#71717A', // neutral zinc
+  '#6366F1', // indigo
+  '#10B981', // emerald
+  '#F59E0B', // amber
+  '#0EA5E9', // sky
+  '#F43F5E', // coral rose
+  '#8B5CF6', // violet
+  '#14B8A6', // teal
+  '#94A3B8', // soft slate
 ];

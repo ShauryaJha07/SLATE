@@ -31,7 +31,7 @@ const NAV_ITEMS = [
   { to: '/expenses', label: 'Expenses', icon: Receipt },
   { to: '/settlements', label: 'Settlements', icon: ArrowLeftRight },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { to: '/assistant', label: 'SLATE AI', icon: Sparkles },
+  { to: '/assistant', label: 'Slate AI', icon: Sparkles },
 ];
 
 const SECONDARY_ITEMS = [
@@ -53,6 +53,11 @@ export default function Layout({ children, title, subtitle, actions }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(cachedBadgeCounts.unread);
   const [inviteCount, setInviteCount] = useState(cachedBadgeCounts.invites);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [user?.avatar_url]);
 
   const refreshUnread = useCallback((force = false) => {
     const now = Date.now();
@@ -205,11 +210,12 @@ export default function Layout({ children, title, subtitle, actions }) {
         </div>
 
         <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
-          {user?.avatar_url ? (
+          {user?.avatar_url && !avatarFailed ? (
             <img
               src={resolveMediaUrl(user.avatar_url)}
               alt={user.full_name}
-              className="h-8 w-8 rounded-full object-cover"
+              onError={() => setAvatarFailed(true)}
+              className="h-8 w-8 rounded-full object-cover ring-1 ring-black/10 dark:ring-white/15"
             />
           ) : (
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[11px] font-semibold text-white dark:bg-[#F4F4F5] dark:text-[#111111]">
@@ -298,7 +304,7 @@ export default function Layout({ children, title, subtitle, actions }) {
               className="hidden items-center gap-1.5 rounded-lg border border-[#DCDCD8] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:bg-[#F2F2EE] sm:inline-flex dark:border-[#2E2E33] dark:bg-[#161618] dark:text-[#F4F4F5] dark:hover:bg-[#1E1E22]"
             >
               <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              Ask SLATE AI
+              Ask Slate AI
             </Link>
           </div>
         </header>
