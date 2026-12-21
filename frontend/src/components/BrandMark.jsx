@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function BrandMark({ size = 34, showWordmark = true, light = false }) {
+export default function BrandMark({ size = 32, showWordmark = true, light = false }) {
   return (
     <span className="inline-flex items-center gap-2.5 select-none">
       <svg
@@ -10,6 +10,7 @@ export default function BrandMark({ size = 34, showWordmark = true, light = fals
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className="shrink-0"
+        aria-hidden="true"
       >
         <rect
           width="40"
@@ -17,35 +18,23 @@ export default function BrandMark({ size = 34, showWordmark = true, light = fals
           rx="10"
           className={light ? 'fill-white' : 'fill-[#111111] dark:fill-[#F4F4F5]'}
         />
+        {/* Diagonal Split — two balanced halves separated cleanly through (20, 20) */}
         <path
-          d="M10.5 15L20 10L29.5 15L20 20L10.5 15Z"
+          d="M9.5 12C9.5 10.619 10.619 9.5 12 9.5H28.1L9.5 28.1V12Z"
           className={light ? 'fill-[#111111]' : 'fill-white dark:fill-[#111111]'}
         />
         <path
-          d="M10.5 21.5L20 26.5L29.5 21.5"
-          className={light ? 'stroke-[#111111]' : 'stroke-white dark:stroke-[#111111]'}
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeOpacity="0.6"
-        />
-        <path
-          d="M10.5 27L20 32L29.5 27"
-          stroke="#16A34A"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M30.5 28C30.5 29.381 29.381 30.5 28 30.5H11.9L30.5 11.9V28Z"
+          className={light ? 'fill-[#111111]' : 'fill-white dark:fill-[#111111]'}
         />
       </svg>
       {showWordmark && (
-        <span className="flex flex-col leading-none">
-          <span
-            className={`text-[15px] font-semibold tracking-[-0.02em] ${
-              light ? 'text-white' : 'text-[#111111] dark:text-white'
-            }`}
-          >
-            SLATE
-          </span>
+        <span
+          className={`text-[16px] font-semibold leading-none tracking-[-0.025em] ${
+            light ? 'text-white' : 'text-[#111111] dark:text-white'
+          }`}
+        >
+          Slate
         </span>
       )}
     </span>
