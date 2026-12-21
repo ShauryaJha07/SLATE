@@ -52,6 +52,7 @@ def serialize_user(user: User) -> UserOut:
         country=user.country,
         preferred_currency=user.preferred_currency,
         avatar_url=user.avatar_url,
+        upi_id=getattr(user, "upi_id", None),
         auth_provider=getattr(user, "auth_provider", "email") or "email",
         email_verified=bool(getattr(user, "email_verified", False)),
         is_active=user.is_active,

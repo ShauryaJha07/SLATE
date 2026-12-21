@@ -337,3 +337,223 @@ def ask_slate_ai(
         "grounded_group_count": context["group_count"],
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+RECEIPT_SCAN_CATEGORIES = [
+    "Food",
+    "Restaurants",
+    "Accommodation",
+    "Transportation",
+    "Shopping",
+    "Entertainment",
+    "Travel",
+    "Utilities",
+    "Rent",
+    "Healthcare",
+    "Education",
+    "Other",
+]
+
+RECEIPT_SYSTEM_INSTRUCTION = """You are a precise receipt & bill OCR parser for SLATE (an expense splitting app).
+Extract structured billing details from the uploaded receipt image and respond ONLY with a JSON object matching this exact schema:
+{
+  "is_receipt": true,
+  "merchant": "Short clean merchant or restaurant name (2-60 chars)",
+  "date": "YYYY-MM-DD or null if not visible",
+  "currency": "3-letter ISO code like INR, USD, EUR, GBP (default INR if ₹/Rs visible or unclear)",
+  "category": "One of: Food, Restaurants, Accommodation, Transportation, Shopping, Entertainment, Travel, Utilities, Rent, Healthcare, Education, Other",
+  "subtotal": 0.00,
+  "tax_or_tip": 0.00,
+  "total": 0.00,
+  "items": [
+    { "name": "Item description", "quantity": 1, "amount": 0.00 }
+  ],
+  "confidence": "high | medium | low",
+  "notes": "Brief 1-line note (e.g., GST 5% included, or service charge if shown)"
+}
+RULES:
+- NEVER invent items or amounts that are not visible on the receipt.
+- For each item, "amount" is the LINE TOTAL for that item (quantity * unit price).
+- Combine GST/CGST/SGST/VAT/service charge/tip/discount adjustments into "tax_or_tip" (can be negative if discount exceeds tax) so that sum(items.amount) + tax_or_tip approximates "total".
+- If the image is NOT a receipt, invoice, or bill (or is totally unreadable), return {"is_receipt": false, "notes": "Brief reason"}.
+- Respond ONLY with valid JSON, no markdown code fences.
+"""
+
+
+def _strip_json_fences(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    return text
+
+
+def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
+    """Extract merchant, date, total, tax/tip, and line items from a receipt photo via Gemini Vision."""
+    from app.services.money import SUPPORTED_CURRENCIES
+
+    settings = get_settings()
+    api_key = settings.resolved_gemini_api_key()
+    if not api_key:
+        raise AiServiceError(
+            "AI Receipt Scanner is not configured (missing GEMINI_API_KEY on backend).",
+            status_code=503,
+        )
+
+    model = settings.gemini_model.strip() or "gemini-3.5-flash-lite"
+
+    try:
+        from google import genai
+        from google.genai import errors as genai_errors
+        from google.genai import types as genai_types
+    except ImportError as exc:
+        raise AiServiceError(
+            "google-genai SDK is not installed on the backend.",
+            status_code=503,
+        ) from exc
+
+    try:
+        client = genai.Client(
+            api_key=api_key,
+            http_options=genai_types.HttpOptions(
+                api_version="v1beta",
+                timeout=int(max(settings.gemini_timeout_seconds, 45) * 1000),
+            ),
+        )
+        response = client.models.generate_content(
+            model=model,
+            contents=[
+                genai_types.Content(
+                    role="user",
+                    parts=[
+                        genai_types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                        genai_types.Part.from_text(
+                            text="Parse this receipt/bill image and return the JSON object."
+                        ),
+                    ],
+                )
+            ],
+            config=genai_types.GenerateContentConfig(
+                system_instruction=RECEIPT_SYSTEM_INSTRUCTION,
+                temperature=0.1,
+                max_output_tokens=2048,
+                response_mime_type="application/json",
+            ),
+        )
+        raw_text = (response.text or "").strip()
+        if not raw_text:
+            raise ValueError("Empty response from Gemini Vision")
+        parsed = json.loads(_strip_json_fences(raw_text))
+    except genai_errors.APIError as exc:
+        code = getattr(exc, "code", 502) or 502
+        if code == 429:
+            raise AiServiceError(
+                "Gemini API rate limit reached. Please wait a moment and try again.",
+                status_code=429,
+            ) from exc
+        if code in (401, 403):
+            raise AiServiceError(
+                "Gemini API rejected the configured backend API key.",
+                status_code=502,
+            ) from exc
+        raise AiServiceError(
+            f"Gemini Vision API returned HTTP {code}. Please try again.",
+            status_code=502,
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise AiServiceError(
+            "Could not parse structured receipt details. Try a clearer, well-lit photo.",
+            status_code=502,
+        ) from exc
+    except AiServiceError:
+        raise
+    except TimeoutError as exc:
+        raise AiServiceError(
+            "Receipt scan timed out. Please try again with a smaller or clearer image.",
+            status_code=504,
+        ) from exc
+    except Exception as exc:
+        raise AiServiceError(
+            f"Receipt scanning failed ({exc.__class__.__name__}).",
+            status_code=502,
+        ) from exc
+
+    if not isinstance(parsed, dict) or parsed.get("is_receipt") is False:
+        reason = parsed.get("notes") if isinstance(parsed, dict) else None
+        raise AiServiceError(
+            reason or "This image does not appear to be a readable receipt or bill.",
+            status_code=400,
+        )
+
+    raw_cur = str(parsed.get("currency") or "INR").strip().upper()[:3]
+    currency = raw_cur if raw_cur in SUPPORTED_CURRENCIES else "INR"
+    raw_cat = str(parsed.get("category") or "Other").strip()
+    category = raw_cat if raw_cat in RECEIPT_SCAN_CATEGORIES else "Other"
+
+    items_out: list[dict[str, Any]] = []
+    for idx, item in enumerate(parsed.get("items") or []):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:120]
+        try:
+            amt = float(item.get("amount") or 0)
+        except (TypeError, ValueError):
+            amt = 0.0
+        try:
+            qty = max(1, int(float(item.get("quantity") or 1)))
+        except (TypeError, ValueError):
+            qty = 1
+        if name and amt > 0:
+            items_out.append(
+                {
+                    "id": f"item_{idx + 1}",
+                    "name": name,
+                    "quantity": qty,
+                    "amount": round(amt, 2),
+                }
+            )
+
+    try:
+        total = float(parsed.get("total") or 0)
+    except (TypeError, ValueError):
+        total = 0.0
+    if total <= 0 and items_out:
+        total = sum(i["amount"] for i in items_out)
+
+    try:
+        tax_or_tip = float(parsed.get("tax_or_tip") or 0)
+    except (TypeError, ValueError):
+        tax_or_tip = 0.0
+
+    # Validate date YYYY-MM-DD if provided
+    date_val = parsed.get("date")
+    clean_date = None
+    if isinstance(date_val, str) and len(date_val.strip()) >= 10:
+        candidate = date_val.strip()[:10]
+        try:
+            datetime.strptime(candidate, "%Y-%m-%d")
+            clean_date = candidate
+        except ValueError:
+            clean_date = None
+
+    merchant = str(parsed.get("merchant") or "Scanned Receipt").strip()[:120] or "Scanned Receipt"
+    confidence = str(parsed.get("confidence") or "medium").strip().lower()
+    if confidence not in ("high", "medium", "low"):
+        confidence = "medium"
+
+    return {
+        "merchant": merchant,
+        "date": clean_date,
+        "currency": currency,
+        "category": category,
+        "total": f"{round(total, 2):.2f}" if total > 0 else "",
+        "tax_or_tip": f"{round(tax_or_tip, 2):.2f}",
+        "items": items_out,
+        "confidence": confidence,
+        "notes": str(parsed.get("notes") or "").strip()[:300] or None,
+        "model": model,
+    }

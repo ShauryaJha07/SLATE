@@ -64,6 +64,7 @@ class UserSummary(BaseModel):
     username: Optional[str] = None
     email: str
     avatar_url: Optional[str] = None
+    upi_id: Optional[str] = None
     country: str
     preferred_currency: str
 
@@ -77,6 +78,7 @@ class UserOut(BaseModel):
     country: str
     preferred_currency: str
     avatar_url: Optional[str] = None
+    upi_id: Optional[str] = None
     auth_provider: str = "email"
     email_verified: bool = False
     is_active: bool
@@ -136,6 +138,7 @@ class AuthResponse(BaseModel):
 class UpdateProfileRequest(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
     username: Optional[str] = Field(default=None, max_length=32)
+    upi_id: Optional[str] = Field(default=None, max_length=120)
     country: Optional[str] = Field(default=None, min_length=2, max_length=2)
     preferred_currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
     preferences: Optional[UserPreferencesUpdate] = None

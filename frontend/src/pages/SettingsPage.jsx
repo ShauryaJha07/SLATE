@@ -17,6 +17,7 @@ export default function SettingsPage() {
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [username, setUsername] = useState(user?.username || '');
   const [usernameStatus, setUsernameStatus] = useState(null);
+  const [upiId, setUpiId] = useState(user?.upi_id || '');
   const [country, setCountry] = useState(user?.country || 'IN');
   const [currency, setCurrency] = useState(user?.preferred_currency || 'INR');
   const [timezone, setTimezone] = useState(user?.preferences?.timezone || 'UTC');
@@ -59,6 +60,7 @@ export default function SettingsPage() {
       const updated = await api.updateMe({
         full_name: fullName.trim(),
         username: username.trim() ? username.trim().replace(/^@+/, '') : null,
+        upi_id: upiId.trim(),
         country,
         preferred_currency: currency,
         preferences: {
@@ -258,6 +260,20 @@ export default function SettingsPage() {
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Friends can invite you to groups using <strong>@{username || 'username'}</strong> or your email.
+              </p>
+            </div>
+
+            <div>
+              <label className="slate-label">UPI ID (Optional · for INR settlements)</label>
+              <input
+                className="slate-input"
+                value={upiId}
+                onChange={(e) => setUpiId(e.target.value.replace(/\s+/g, ''))}
+                placeholder="name@okaxis or 9876543210@ybl"
+                maxLength={120}
+              />
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                Shown only to fellow group members so they can pay you directly via GPay / PhonePe / Paytm QR.
               </p>
             </div>
 

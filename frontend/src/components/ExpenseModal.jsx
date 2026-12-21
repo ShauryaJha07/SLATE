@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, ScanLine, Sparkles, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { CURRENCIES, EXPENSE_CATEGORIES, SPLIT_METHODS } from '../lib/constants';
-import { formatCurrency, getCurrencyMinorUnits } from '../lib/format';
+import { formatCurrency, getCurrencyMinorUnits, getInitials } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
@@ -38,6 +38,123 @@ export default function ExpenseModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // AI Receipt Scanner state
+  const receiptInputRef = useRef(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState(null);
+  const [itemAssignees, setItemAssignees] = useState({});
+
+  const resetScanner = () => {
+    setScanning(false);
+    setScanResult(null);
+    setItemAssignees({});
+    if (receiptInputRef.current) receiptInputRef.current.value = '';
+  };
+
+  const handleReceiptSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setScanning(true);
+    try {
+      const res = await api.scanReceipt(file);
+      if (res.merchant) setTitle(res.merchant);
+      if (res.total) setAmount(String(res.total));
+      if (res.currency) setCurrency(res.currency);
+      if (res.category && EXPENSE_CATEGORIES.includes(res.category)) setCategory(res.category);
+      if (res.date) setExpenseDate(res.date);
+      if (res.notes) setNotes(res.notes);
+      setScanResult(res);
+
+      const defaultIds = members.map((m) => m.user_id);
+      const nextAssign = {};
+      (res.items || []).forEach((it) => {
+        nextAssign[it.id] = defaultIds;
+      });
+      setItemAssignees(nextAssign);
+      toast.success(
+        res.items?.length
+          ? `Scanned ${res.items.length} item(s) from receipt.`
+          : 'Receipt details filled in!'
+      );
+    } catch (err) {
+      setError(err.message || 'Could not scan receipt image.');
+    } finally {
+      setScanning(false);
+      if (receiptInputRef.current) receiptInputRef.current.value = '';
+    }
+  };
+
+  const toggleItemAssignee = (itemId, userId) => {
+    setItemAssignees((prev) => {
+      const cur = prev[itemId] || [];
+      if (cur.includes(userId)) {
+        return { ...prev, [itemId]: cur.length > 1 ? cur.filter((id) => id !== userId) : cur };
+      }
+      return { ...prev, [itemId]: [...cur, userId] };
+    });
+  };
+
+  const applyItemizedSplit = () => {
+    if (!scanResult?.items?.length || !members.length) return;
+    const mu = getCurrencyMinorUnits(currency);
+    const scale = 10 ** mu;
+
+    const totalNum = Number(amount || scanResult.total || 0);
+    const targetMinor = Math.round(totalNum * scale);
+    if (!Number.isFinite(targetMinor) || targetMinor <= 0) {
+      setError('Enter a valid total amount before applying itemized split.');
+      return;
+    }
+
+    // Sum raw item shares per member in floating minor units, then scale to targetMinor
+    // so tax/GST/service charge/discounts distribute proportionally with zero rounding drift.
+    const rawByUser = {};
+    members.forEach((m) => {
+      rawByUser[m.user_id] = 0;
+    });
+    scanResult.items.forEach((it) => {
+      const assigned = itemAssignees[it.id] || [];
+      if (!assigned.length) return;
+      const itemMinor = Number(it.amount || 0) * scale;
+      const each = itemMinor / assigned.length;
+      assigned.forEach((uid) => {
+        if (rawByUser[uid] !== undefined) rawByUser[uid] += each;
+      });
+    });
+
+    const rawSum = Object.values(rawByUser).reduce((a, b) => a + b, 0);
+    if (rawSum <= 0) {
+      setError('Assign at least one item to a member.');
+      return;
+    }
+
+    const scaled = members.map((m) => ({
+      user_id: m.user_id,
+      raw: (rawByUser[m.user_id] / rawSum) * targetMinor,
+    }));
+    const floored = scaled.map((s) => ({ ...s, minor: Math.floor(s.raw) }));
+    let remainder = targetMinor - floored.reduce((a, b) => a + b.minor, 0);
+    const order = floored
+      .map((s, idx) => ({ idx, frac: s.raw - s.minor }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let i = 0; i < remainder; i += 1) {
+      floored[order[i % order.length].idx].minor += 1;
+    }
+
+    const nextMap = {};
+    floored.forEach((row) => {
+      nextMap[row.user_id] = {
+        included: row.minor > 0,
+        value: (row.minor / scale).toFixed(mu),
+        label: '',
+      };
+    });
+    setSplitMethod('exact');
+    setAllocMap(nextMap);
+    toast.success('Applied exact itemized split (tax/tip distributed proportionally).');
+  };
+
   const selectedGroup = useMemo(
     () => groups.find((g) => String(g.id) === String(groupId)) || null,
     [groups, groupId]
@@ -50,6 +167,7 @@ export default function ExpenseModal({
     setError('');
     setPreview(null);
     setPreviewError('');
+    resetScanner();
 
     if (initialExpense) {
       setGroupId(String(initialExpense.group_id));
@@ -331,6 +449,115 @@ export default function ExpenseModal({
         {error && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
             {error}
+          </div>
+        )}
+
+        {/* AI Receipt Scanner (Gemini Vision + Itemized Split) */}
+        {!isEdit && (
+          <div className="rounded-xl border border-[#E5E5E2] bg-[#F7F7F5] p-3.5 dark:border-[#2A2A2F] dark:bg-[#111113]">
+            <input
+              ref={receiptInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+              onChange={handleReceiptSelected}
+              className="hidden"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <span className="font-medium text-[#111111] dark:text-white">
+                  {scanning ? 'Reading receipt with Gemini Vision...' : 'Scan a receipt photo to auto-fill'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {scanResult && (
+                  <button
+                    type="button"
+                    onClick={resetScanner}
+                    className="rounded-md p-1 text-neutral-400 hover:bg-[#E7E7E2] hover:text-[#111111] dark:hover:bg-[#222226] dark:hover:text-white"
+                    title="Clear scanned receipt"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => receiptInputRef.current?.click()}
+                  disabled={scanning}
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                >
+                  {scanning ? (
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-neutral-400 border-t-transparent" />
+                  ) : (
+                    <ScanLine className="h-3.5 w-3.5" />
+                  )}
+                  {scanning ? 'Scanning...' : scanResult ? 'Rescan' : 'Scan Receipt'}
+                </button>
+              </div>
+            </div>
+
+            {scanResult?.items?.length > 0 && (
+              <div className="mt-3 space-y-2 border-t border-[#E5E5E2] pt-3 dark:border-[#242428]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Itemized split · tap who shared each item
+                  </p>
+                  <button
+                    type="button"
+                    onClick={applyItemizedSplit}
+                    className="btn-primary px-3 py-1 text-xs"
+                  >
+                    Apply itemized split
+                  </button>
+                </div>
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                  {scanResult.items.map((it) => {
+                    const assigned = itemAssignees[it.id] || [];
+                    return (
+                      <div
+                        key={it.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E5E2] bg-white px-3 py-2 text-xs dark:border-[#26262A] dark:bg-[#161618]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium text-[#111111] dark:text-white">
+                            {it.quantity > 1 ? `${it.quantity}× ` : ''}
+                            {it.name}
+                          </span>
+                          <span className="tabular-nums ml-2 text-neutral-500 dark:text-neutral-400">
+                            {formatCurrency(it.amount, currency)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {members.map((m) => {
+                            const active = assigned.includes(m.user_id);
+                            return (
+                              <button
+                                key={m.user_id}
+                                type="button"
+                                onClick={() => toggleItemAssignee(it.id, m.user_id)}
+                                title={m.full_name}
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                  active
+                                    ? 'bg-[#111111] text-white dark:bg-[#F4F4F5] dark:text-[#111111]'
+                                    : 'bg-[#F0F0EC] text-neutral-500 hover:bg-[#E4E4DF] dark:bg-[#222226] dark:text-neutral-400'
+                                }`}
+                              >
+                                {getInitials(m.full_name)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {Number(scanResult.tax_or_tip || 0) !== 0 && (
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Tax / tip / adjustment ({formatCurrency(scanResult.tax_or_tip, currency)}) will be distributed proportionally when applied.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
 

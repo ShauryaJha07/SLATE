@@ -1,7 +1,7 @@
 """SLATE AI assistant endpoints powered by Google Gemini API."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,17 @@ from app.core.rate_limit import rate_limiter
 from app.database import get_db
 from app.models.entities import User
 from app.schemas.api import AiAssistantRequest
-from app.services.ai_service import AiServiceError, ask_slate_ai
+from app.services.ai_service import AiServiceError, ask_slate_ai, scan_receipt_with_ai
+
+ALLOWED_RECEIPT_MIME_TYPES = {
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+}
+MAX_RECEIPT_BYTES = 6 * 1024 * 1024  # 6 MB
 
 router = APIRouter(prefix="/api/ai", tags=["SLATE AI"])
 
@@ -72,3 +82,44 @@ def chat_assistant(
                 "group_count": exc.context_summary.get("group_count", 0) if exc.context_summary else 0,
             },
         )
+
+
+@router.post("/scan-receipt", dependencies=[Depends(require_scope("ai"))])
+async def scan_receipt(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    """Scan a receipt/bill image using Gemini Vision and return structured line items."""
+    settings = get_settings()
+    allowed, _remaining, retry_after = rate_limiter.check(
+        f"ai:{user.id}", settings.ai_rate_limit_per_minute
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="SLATE AI rate limit exceeded. Please wait a minute before scanning again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    mime = (file.content_type or "").lower().strip()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in ALLOWED_RECEIPT_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please upload a JPEG, PNG, WebP, or HEIC receipt image.",
+        )
+
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image is empty.")
+    if len(image_bytes) > MAX_RECEIPT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Receipt image is too large (max 6 MB).",
+        )
+
+    try:
+        return scan_receipt_with_ai(image_bytes, mime)
+    except AiServiceError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})

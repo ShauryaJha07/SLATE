@@ -36,6 +36,7 @@ class User(Base):
     country: Mapped[str] = mapped_column(String(2), nullable=False, default="IN")
     preferred_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     avatar_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    upi_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     auth_provider: Mapped[str] = mapped_column(String(20), nullable=False, default="email")
     google_sub: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, unique=True, index=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

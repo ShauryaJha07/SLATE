@@ -36,6 +36,7 @@ def get_group_balances(
             "full_name": u.full_name,
             "email": u.email,
             "avatar_url": u.avatar_url,
+            "upi_id": getattr(u, "upi_id", None),
         }
         for u in users_rows
     }

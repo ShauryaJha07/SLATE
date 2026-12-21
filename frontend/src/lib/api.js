@@ -196,6 +196,11 @@ export const api = {
   // AI
   aiStatus: () => apiRequest('/api/ai/status'),
   askAi: (payload) => apiRequest('/api/ai/assistant', { method: 'POST', body: payload }),
+  scanReceipt: (file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return apiRequest('/api/ai/scan-receipt', { method: 'POST', body: fd, isFormData: true });
+  },
 
   // API Keys
   listApiKeys: () => apiRequest('/api/api-keys'),

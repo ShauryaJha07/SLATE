@@ -32,7 +32,7 @@ export default function SettlementModal({
     setToUserId(String(prefill?.to_user_id || members[1]?.user_id || ''));
     setAmount(prefill?.amount ? String(prefill.amount) : '');
     setCurrency(prefill?.currency || group.default_currency || 'INR');
-    setPaymentMethod('Bank Transfer');
+    setPaymentMethod(prefill?.payment_method || (prefill?.currency === 'INR' ? 'UPI' : 'Bank Transfer'));
     setReferenceNote(prefill?.reason || '');
     setMarkCompleted(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps

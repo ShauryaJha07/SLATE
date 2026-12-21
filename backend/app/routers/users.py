@@ -92,6 +92,20 @@ def update_me(
             )
         user.username = normalized_username
 
+    if payload.upi_id is not None:
+        raw_upi = payload.upi_id.strip().lower()
+        if not raw_upi:
+            user.upi_id = None
+        else:
+            import re
+
+            if not re.match(r"^[a-z0-9._-]{2,64}@[a-z0-9]{2,64}$", raw_upi):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid UPI ID format. Example: name@okaxis or 9876543210@ybl",
+                )
+            user.upi_id = raw_upi
+
     if payload.country is not None:
         user.country = payload.country.strip().upper()
 

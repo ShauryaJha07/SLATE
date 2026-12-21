@@ -99,6 +99,7 @@ def _build_group_payload(
             "username": users_map[m.user_id].username if m.user_id in users_map else None,
             "email": users_map[m.user_id].email if m.user_id in users_map else "",
             "avatar_url": users_map[m.user_id].avatar_url if m.user_id in users_map else None,
+            "upi_id": getattr(users_map[m.user_id], "upi_id", None) if m.user_id in users_map else None,
             "country": users_map[m.user_id].country if m.user_id in users_map else "IN",
             "preferred_currency": users_map[m.user_id].preferred_currency if m.user_id in users_map else "INR",
         }

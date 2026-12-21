@@ -9,6 +9,7 @@ import {
   Link2,
   Pencil,
   Plus,
+  QrCode,
   Receipt,
   Scale,
   Settings2,
@@ -24,6 +25,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import GroupModal from '../components/GroupModal';
 import ExpenseModal from '../components/ExpenseModal';
 import SettlementModal from '../components/SettlementModal';
+import UpiPaymentModal from '../components/UpiPaymentModal';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -59,6 +61,7 @@ export default function GroupDetailPage() {
   const [deletingExpense, setDeletingExpense] = useState(null);
   const [showSettlementModal, setShowSettlementModal] = useState(false);
   const [settlementPrefill, setSettlementPrefill] = useState(null);
+  const [upiTransfer, setUpiTransfer] = useState(null);
 
   const [memberEmail, setMemberEmail] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
@@ -506,10 +509,21 @@ export default function GroupDetailPage() {
                               {tr.reason}
                             </p>
                           </div>
-                          <div className="flex items-center gap-3">
-                            <span className="tabular-nums text-base font-bold text-emerald-700 dark:text-emerald-400">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="tabular-nums mr-1 text-base font-bold text-emerald-700 dark:text-emerald-400">
                               {formatCurrency(tr.amount, tr.currency)}
                             </span>
+                            {tr.currency === 'INR' && (
+                              <button
+                                type="button"
+                                onClick={() => setUpiTransfer(tr)}
+                                className="btn-secondary px-3 py-1.5 text-xs"
+                                title="Pay with UPI QR code or GPay / PhonePe / Paytm"
+                              >
+                                <QrCode className="h-3.5 w-3.5" />
+                                Pay via UPI
+                              </button>
+                            )}
                             <button
                               onClick={() => {
                                 setSettlementPrefill(tr);
@@ -803,6 +817,16 @@ export default function GroupDetailPage() {
         onSaved={loadAll}
         group={group}
         prefill={settlementPrefill}
+      />
+      <UpiPaymentModal
+        open={Boolean(upiTransfer)}
+        onClose={() => setUpiTransfer(null)}
+        transfer={upiTransfer}
+        groupName={group.name}
+        onRecordPayment={(tr, method) => {
+          setSettlementPrefill({ ...tr, payment_method: method });
+          setShowSettlementModal(true);
+        }}
       />
       <ConfirmDialog
         open={showDeleteGroup}
