@@ -1,14 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowDownLeft,
-  ArrowLeftRight,
-  ArrowUpRight,
+  ArrowRight,
   Plus,
-  Receipt,
-  Scale,
   Users,
-  Wallet,
 } from 'lucide-react';
 import {
   Bar,
@@ -23,18 +18,20 @@ import {
   YAxis,
 } from 'recharts';
 import Layout from '../components/Layout';
-import StatCard from '../components/StatCard';
 import EmptyState from '../components/EmptyState';
 import GroupModal from '../components/GroupModal';
 import ExpenseModal from '../components/ExpenseModal';
+import ExpenseDetailDrawer from '../components/ExpenseDetailDrawer';
 import PendingInvitationsCard from '../components/PendingInvitationsCard';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { CHART_COLORS } from '../lib/constants';
-import { formatCurrency, formatDate, formatRelativeTime } from '../lib/format';
+import { formatCurrency, formatDate, formatRelativeTime, getInitials } from '../lib/format';
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const [selectedCurrency, setSelectedCurrency] = useState(null);
   const [summary, setSummary] = useState(null);
   const [groups, setGroups] = useState([]);
@@ -42,6 +39,34 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [editingExpense, setEditingExpense] = useState(null);
+  const [drawerExpense, setDrawerExpense] = useState(null);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+
+  const openExpenseDrawer = async (expenseId) => {
+    setDrawerLoading(true);
+    setDrawerExpense(null);
+    try {
+      const full = await api.getExpense(expenseId);
+      setDrawerExpense(full);
+    } catch (err) {
+      toast.error(err.message || 'Could not load expense details.');
+    } finally {
+      setDrawerLoading(false);
+    }
+  };
+
+  const handleDeleteExpense = async (expense) => {
+    if (!window.confirm(`Delete expense "${expense.title}"?`)) return;
+    try {
+      await api.deleteExpense(expense.id);
+      toast.success('Expense deleted.');
+      setDrawerExpense(null);
+      loadData(selectedCurrency);
+    } catch (err) {
+      toast.error(err.message || 'Could not delete expense.');
+    }
+  };
 
   const loadData = useCallback(async (cur = selectedCurrency) => {
     setLoading(true);
@@ -108,329 +133,383 @@ export default function DashboardPage() {
       )}
 
       {loading && !summary ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="slate-card h-28 animate-pulse bg-slate-200/60 dark:bg-navy-900" />
-          ))}
+        <div className="space-y-4">
+          <div className="slate-card h-36 animate-pulse" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="slate-card h-64 animate-pulse" />
+            <div className="slate-card h-64 animate-pulse" />
+          </div>
         </div>
       ) : (
         <div className="space-y-6">
           <PendingInvitationsCard onChanged={() => loadData(selectedCurrency)} compact />
 
-          {/* Primary Financial KPIs */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              label={`Total Group Expenses (${activeCur})`}
-              value={formatCurrency(kpis?.total_group_expenses || 0, activeCur)}
-              subtitle={`${summary?.active_groups_count || 0} active group(s)`}
-              icon={Wallet}
-              tone="navy"
-            />
-            <StatCard
-              label="You Owe"
-              value={formatCurrency(kpis?.you_owe || 0, activeCur)}
-              subtitle="Across open currency ledgers"
-              icon={ArrowUpRight}
-              tone={kpis?.you_owe_minor > 0 ? 'rose' : 'default'}
-            />
-            <StatCard
-              label="Others Owe You"
-              value={formatCurrency(kpis?.others_owe_you || 0, activeCur)}
-              subtitle="Receivable net balances"
-              icon={ArrowDownLeft}
-              tone={kpis?.others_owe_you_minor > 0 ? 'emerald' : 'default'}
-            />
-            <StatCard
-              label="Your Net Balance"
-              value={formatCurrency(kpis?.net_balance || 0, activeCur)}
-              subtitle={
-                netMinor > 0
-                  ? 'Overall you are owed money'
-                  : netMinor < 0
-                  ? 'Overall you owe money'
-                  : 'Completely settled'
-              }
-              icon={Scale}
-              tone={netMinor > 0 ? 'emerald' : netMinor < 0 ? 'rose' : 'default'}
-            />
-          </div>
+          {/* Editorial Net Balance Hero — calm, open, bank-statement clarity */}
+          <section className="slate-card overflow-hidden">
+            <div className="px-6 py-6 sm:flex sm:items-end sm:justify-between sm:gap-6">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-neutral-500 dark:text-neutral-400">
+                  Net balance ({activeCur})
+                </p>
+                <p
+                  className={`tabular-nums mt-2 text-4xl font-semibold tracking-[-0.03em] sm:text-[2.6rem] ${
+                    netMinor > 0
+                      ? 'text-[#15803D] dark:text-[#4ADE80]'
+                      : netMinor < 0
+                      ? 'text-[#DC2626] dark:text-[#F87171]'
+                      : 'text-[#111111] dark:text-white'
+                  }`}
+                >
+                  {formatCurrency(kpis?.net_balance || 0, activeCur)}
+                </p>
+                <p className="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+                  {netMinor > 0
+                    ? 'Overall, friends owe you money.'
+                    : netMinor < 0
+                    ? 'Overall, you owe money across open groups.'
+                    : "You're all settled up across your groups."}
+                </p>
+              </div>
+              <div className="mt-5 flex items-center gap-2.5 sm:mt-0">
+                <Link to="/settlements" className="btn-secondary">
+                  Settle up
+                  {(summary?.pending_settlements_count || 0) > 0 && (
+                    <span className="rounded bg-[#EFEFEB] px-1.5 py-0.5 text-[11px] font-semibold text-[#111111] dark:bg-[#26262A] dark:text-white">
+                      {summary.pending_settlements_count}
+                    </span>
+                  )}
+                </Link>
+              </div>
+            </div>
 
-          {/* Quick Actions Bar */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Link
-              to="/settlements"
-              className="slate-card flex items-center justify-between p-4 transition hover:border-emerald-300 dark:hover:border-emerald-600/50"
-            >
-              <span className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
-                  <ArrowLeftRight className="h-4 w-4" />
-                </span>
-                <span>
-                  <span className="block text-sm font-bold text-slate-900 dark:text-white">
-                    View Settlements
-                  </span>
-                  <span className="block text-xs text-slate-500 dark:text-slate-400">
-                    {summary?.pending_settlements_count || 0} pending payment(s)
-                  </span>
-                </span>
-              </span>
-            </Link>
-
-            <button
-              onClick={() => setShowGroupModal(true)}
-              className="slate-card flex items-center gap-3 p-4 text-left transition hover:border-emerald-300 dark:hover:border-emerald-600/50"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                <Users className="h-4 w-4" />
-              </span>
-              <span>
-                <span className="block text-sm font-bold text-slate-900 dark:text-white">
-                  Create Group
-                </span>
-                <span className="block text-xs text-slate-500 dark:text-slate-400">
-                  Trips, rent, dining, or teams
-                </span>
-              </span>
-            </button>
-
-            <button
-              onClick={() => setShowExpenseModal(true)}
-              disabled={groups.length === 0}
-              className="slate-card flex items-center gap-3 p-4 text-left transition hover:border-emerald-300 disabled:opacity-50 dark:hover:border-emerald-600/50"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
-                <Receipt className="h-4 w-4" />
-              </span>
-              <span>
-                <span className="block text-sm font-bold text-slate-900 dark:text-white">
-                  Add Expense
-                </span>
-                <span className="block text-xs text-slate-500 dark:text-slate-400">
-                  5 exact split methods supported
-                </span>
-              </span>
-            </button>
-          </div>
+            <div className="grid grid-cols-2 divide-x divide-y divide-[#EFEFEB] border-t border-[#EFEFEB] sm:grid-cols-3 sm:divide-y-0 dark:divide-[#242428] dark:border-[#242428]">
+              <div className="px-6 py-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
+                  You owe
+                </p>
+                <p
+                  className={`tabular-nums mt-1 text-lg font-semibold ${
+                    (kpis?.you_owe_minor || 0) > 0
+                      ? 'text-[#DC2626] dark:text-[#F87171]'
+                      : 'text-[#111111] dark:text-white'
+                  }`}
+                >
+                  {formatCurrency(kpis?.you_owe || 0, activeCur)}
+                </p>
+              </div>
+              <div className="px-6 py-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
+                  Owed to you
+                </p>
+                <p
+                  className={`tabular-nums mt-1 text-lg font-semibold ${
+                    (kpis?.others_owe_you_minor || 0) > 0
+                      ? 'text-[#15803D] dark:text-[#4ADE80]'
+                      : 'text-[#111111] dark:text-white'
+                  }`}
+                >
+                  {formatCurrency(kpis?.others_owe_you || 0, activeCur)}
+                </p>
+              </div>
+              <div className="col-span-2 px-6 py-4 sm:col-span-1">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">
+                  Total group spending
+                </p>
+                <p className="tabular-nums mt-1 text-lg font-semibold text-[#111111] dark:text-white">
+                  {formatCurrency(kpis?.total_group_expenses || 0, activeCur)}
+                </p>
+              </div>
+            </div>
+          </section>
 
           {groups.length === 0 ? (
             <EmptyState
               icon={Users}
-              title="Welcome to SLATE"
-              description="Create your first group to start adding shared expenses, calculating exact balances, and simplifying settlements across any currency."
+              title="No groups yet"
+              description="Create your first group to start logging expenses, tracking who owes whom, and simplifying settlements."
               action={
                 <button onClick={() => setShowGroupModal(true)} className="btn-primary">
-                  <Plus className="h-4 w-4" /> Create Your First Group
+                  <Plus className="h-4 w-4" /> Create first group
                 </button>
               }
             />
           ) : (
             <>
-              {/* Multi-currency summary pills if user has expenses in multiple currencies */}
+              {/* Separate currency switcher strip */}
               {summary?.totals_by_currency && Object.keys(summary.totals_by_currency).length > 1 && (
-                <div className="slate-card p-4">
-                  <p className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Separate Currency Ledgers (Never Silently Mixed)
-                  </p>
-                  <div className="flex flex-wrap gap-2.5">
-                    {Object.values(summary.totals_by_currency).map((row) => (
-                      <button
-                        key={row.currency}
-                        onClick={() => setSelectedCurrency(row.currency)}
-                        className={`rounded-xl border px-3.5 py-2 text-left text-xs transition ${
-                          row.currency === activeCur
-                            ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15'
-                            : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-700 dark:bg-navy-950'
-                        }`}
-                      >
-                        <span className="font-bold text-slate-900 dark:text-white">
-                          {row.currency}
-                        </span>
-                        <span className="tabular-nums ml-2 text-slate-600 dark:text-slate-300">
-                          Net {formatCurrency(row.net_balance, row.currency)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                    Ledgers:
+                  </span>
+                  {Object.values(summary.totals_by_currency).map((row) => (
+                    <button
+                      key={row.currency}
+                      onClick={() => setSelectedCurrency(row.currency)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        row.currency === activeCur
+                          ? 'border-[#111111] bg-[#111111] text-white dark:border-[#F4F4F5] dark:bg-[#F4F4F5] dark:text-[#111111]'
+                          : 'border-[#E0E0DC] bg-white text-neutral-600 hover:bg-[#F5F5F3] dark:border-[#2A2A2F] dark:bg-[#161618] dark:text-neutral-300'
+                      }`}
+                    >
+                      {row.currency}{' '}
+                      <span className="tabular-nums opacity-75">
+                        {formatCurrency(row.net_balance, row.currency)}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               )}
+
+              {/* Compact Groups strip */}
+              <section>
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#111111] dark:text-white">
+                    Active groups ({groups.length})
+                  </h2>
+                  <Link
+                    to="/groups"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-[#111111] dark:text-neutral-400 dark:hover:text-white"
+                  >
+                    Manage all <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {groups.slice(0, 6).map((g) => {
+                    const spend = g.total_spend_by_currency?.[g.default_currency]?.amount || '0';
+                    const net = g.user_net_by_currency?.[g.default_currency];
+                    const netVal = net?.net_balance_minor || 0;
+                    return (
+                      <Link
+                        key={g.id}
+                        to={`/groups/${g.id}`}
+                        className="slate-card group flex flex-col justify-between p-4 transition-colors hover:border-[#BDBDB6] dark:hover:border-[#3A3A40]"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[#111111] dark:text-white">
+                              {g.name}
+                            </p>
+                            <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                              {g.category} · {g.member_count} member{g.member_count === 1 ? '' : 's'}
+                            </p>
+                          </div>
+                          <div className="flex -space-x-1.5">
+                            {(g.members || []).slice(0, 3).map((m) => (
+                              <span
+                                key={m.user_id}
+                                title={m.full_name}
+                                className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#F0F0EC] text-[9px] font-semibold text-[#111111] dark:border-[#161618] dark:bg-[#26262A] dark:text-neutral-200"
+                              >
+                                {getInitials(m.full_name)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="mt-4 flex items-end justify-between border-t border-[#F1F1ED] pt-3 text-xs dark:border-[#222226]">
+                          <span className="text-neutral-500 dark:text-neutral-400">
+                            Spent{' '}
+                            <span className="tabular-nums font-medium text-[#111111] dark:text-neutral-200">
+                              {formatCurrency(spend, g.default_currency)}
+                            </span>
+                          </span>
+                          <span
+                            className={`tabular-nums font-semibold ${
+                              netVal > 0
+                                ? 'text-[#15803D] dark:text-[#4ADE80]'
+                                : netVal < 0
+                                ? 'text-[#DC2626] dark:text-[#F87171]'
+                                : 'text-neutral-400'
+                            }`}
+                          >
+                            {netVal > 0
+                              ? `+${formatCurrency(net.net_balance, g.default_currency)}`
+                              : netVal < 0
+                              ? formatCurrency(net.net_balance, g.default_currency)
+                              : 'Settled'}
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Hairline Recent Expenses Ledger + Activity */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="slate-card lg:col-span-7">
+                  <div className="flex items-center justify-between border-b border-[#EFEFEB] px-5 py-4 dark:border-[#242428]">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[#111111] dark:text-white">
+                        Recent expenses
+                      </h2>
+                      <p className="text-[11px] text-neutral-400">
+                        Click any row to inspect exact split breakdown
+                      </p>
+                    </div>
+                    <Link
+                      to="/expenses"
+                      className="text-xs font-medium text-neutral-500 hover:text-[#111111] dark:text-neutral-400 dark:hover:text-white"
+                    >
+                      View all →
+                    </Link>
+                  </div>
+                  {summary?.recent_expenses?.length > 0 ? (
+                    <div className="divide-y divide-[#EFEFEB] dark:divide-[#242428]">
+                      {summary.recent_expenses.map((e) => (
+                        <button
+                          key={e.id}
+                          type="button"
+                          onClick={() => openExpenseDrawer(e.id)}
+                          className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-[#F9F9F7] dark:hover:bg-[#1C1C1F]"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-[#111111] dark:text-white">
+                              {e.title}
+                            </p>
+                            <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
+                              {e.group_name} · Paid by {e.paid_by_name} ·{' '}
+                              {formatDate(e.expense_date, tz)}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="tabular-nums text-sm font-semibold text-[#111111] dark:text-white">
+                              {formatCurrency(e.amount, e.currency)}
+                            </p>
+                            <p className="text-[10.5px] capitalize text-neutral-400">
+                              {e.split_method}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="py-10 text-center text-sm text-neutral-400">
+                      No expenses logged yet.
+                    </p>
+                  )}
+                </div>
+
+                <div className="slate-card lg:col-span-5">
+                  <div className="border-b border-[#EFEFEB] px-5 py-4 dark:border-[#242428]">
+                    <h2 className="text-sm font-semibold text-[#111111] dark:text-white">
+                      Activity
+                    </h2>
+                  </div>
+                  {summary?.recent_activity?.length > 0 ? (
+                    <div className="divide-y divide-[#EFEFEB] dark:divide-[#242428]">
+                      {summary.recent_activity.slice(0, 7).map((act) => (
+                        <div key={act.id} className="px-5 py-3 text-sm">
+                          <p className="text-neutral-700 dark:text-neutral-200">{act.summary}</p>
+                          <p className="mt-0.5 text-[11px] text-neutral-400">
+                            {formatRelativeTime(act.created_at)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="py-10 text-center text-sm text-neutral-400">
+                      No recent activity yet.
+                    </p>
+                  )}
+                </div>
+              </div>
 
               {/* Charts row */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="slate-card p-5 lg:col-span-7">
                   <div className="mb-4 flex items-center justify-between">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Monthly Expense Summary ({activeCur})
+                    <h2 className="text-sm font-semibold text-[#111111] dark:text-white">
+                      Monthly spending ({activeCur})
                     </h2>
+                    <Link
+                      to="/analytics"
+                      className="text-xs font-medium text-neutral-500 hover:text-[#111111] dark:text-neutral-400 dark:hover:text-white"
+                    >
+                      Analytics →
+                    </Link>
                   </div>
                   {summary?.monthly_summary?.length > 0 ? (
-                    <div className="h-64">
+                    <div className="h-60">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={summary.monthly_summary}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
-                          <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} />
-                          <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.16)" vertical={false} />
+                          <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#71717A' }} axisLine={false} tickLine={false} />
+                          <YAxis tick={{ fontSize: 11, fill: '#71717A' }} axisLine={false} tickLine={false} />
                           <Tooltip
                             formatter={(val) => [formatCurrency(val, activeCur), 'Spent']}
                             contentStyle={{
-                              borderRadius: '12px',
-                              border: '1px solid rgba(148,163,184,0.25)',
-                              backgroundColor: '#0F1F38',
-                              color: '#FFFFFF',
+                              borderRadius: '8px',
+                              border: '1px solid #26262A',
+                              backgroundColor: '#111113',
+                              color: '#F4F4F5',
+                              fontSize: '12px',
                             }}
                           />
-                          <Bar dataKey="amount" fill="#059669" radius={[8, 8, 0, 0]} />
+                          <Bar dataKey="amount" fill="#4F46E5" radius={[4, 4, 0, 0]} maxBarSize={42} />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
                   ) : (
-                    <div className="flex h-64 items-center justify-center text-sm text-slate-400">
-                      Add expenses in {activeCur} to view monthly spending trends.
+                    <div className="flex h-60 items-center justify-center text-sm text-neutral-400">
+                      Add expenses in {activeCur} to see monthly trends.
                     </div>
                   )}
                 </div>
 
                 <div className="slate-card p-5 lg:col-span-5">
-                  <h2 className="mb-4 text-base font-bold text-slate-900 dark:text-white">
-                    Spending by Category ({activeCur})
+                  <h2 className="mb-4 text-sm font-semibold text-[#111111] dark:text-white">
+                    By category ({activeCur})
                   </h2>
                   {summary?.spending_by_category?.length > 0 ? (
-                    <div className="h-64">
+                    <div className="h-52">
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
                             data={summary.spending_by_category}
                             dataKey="amount"
                             nameKey="category"
-                            innerRadius={55}
-                            outerRadius={88}
-                            paddingAngle={3}
+                            innerRadius={52}
+                            outerRadius={80}
+                            paddingAngle={2}
+                            strokeWidth={0}
                           >
                             {summary.spending_by_category.map((_entry, idx) => (
                               <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                             ))}
                           </Pie>
-                          <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
+                          <Tooltip
+                            formatter={(val) => formatCurrency(val, activeCur)}
+                            contentStyle={{
+                              borderRadius: '8px',
+                              border: '1px solid #26262A',
+                              backgroundColor: '#111113',
+                              color: '#F4F4F5',
+                              fontSize: '12px',
+                            }}
+                          />
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
                   ) : (
-                    <div className="flex h-64 items-center justify-center text-sm text-slate-400">
-                      No categorized expenses in {activeCur} yet.
+                    <div className="flex h-52 items-center justify-center text-sm text-neutral-400">
+                      No categorized expenses yet.
                     </div>
                   )}
                   {summary?.spending_by_category?.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
                       {summary.spending_by_category.slice(0, 6).map((c, idx) => (
-                        <span key={c.category} className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                        <span
+                          key={c.category}
+                          className="flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300"
+                        >
                           <span
-                            className="h-2.5 w-2.5 rounded-full"
+                            className="h-2 w-2 rounded-sm"
                             style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
                           />
                           {c.category}
                         </span>
                       ))}
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Group-wise Expense Overview */}
-              {summary?.group_overview?.length > 0 && (
-                <div className="slate-card p-5">
-                  <div className="mb-4 flex items-center justify-between">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Group-wise Expense Overview ({activeCur})
-                    </h2>
-                    <Link
-                      to="/analytics"
-                      className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
-                    >
-                      Full analytics
-                    </Link>
-                  </div>
-                  <div className="h-56">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={summary.group_overview} layout="vertical">
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
-                        <XAxis type="number" tick={{ fontSize: 12, fill: '#64748B' }} />
-                        <YAxis
-                          dataKey="group_name"
-                          type="category"
-                          width={140}
-                          tick={{ fontSize: 12, fill: '#64748B' }}
-                        />
-                        <Tooltip formatter={(val) => [formatCurrency(val, activeCur), 'Total Spent']} />
-                        <Bar dataKey="amount" fill="#0F1F38" radius={[0, 8, 8, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              )}
-
-              {/* Group overview + recent expenses + activity */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <div className="slate-card p-5 lg:col-span-7">
-                  <div className="mb-4 flex items-center justify-between">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Recent Expenses
-                    </h2>
-                    <Link
-                      to="/expenses"
-                      className="text-xs font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
-                    >
-                      View all
-                    </Link>
-                  </div>
-                  {summary?.recent_expenses?.length > 0 ? (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {summary.recent_expenses.map((e) => (
-                        <Link
-                          key={e.id}
-                          to={`/groups/${e.group_id}`}
-                          className="flex items-center justify-between gap-3 py-3 transition hover:opacity-80"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                              {e.title}
-                            </p>
-                            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                              {e.group_name} · Paid by {e.paid_by_name} · {formatDate(e.expense_date, tz)}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="tabular-nums text-sm font-bold text-slate-900 dark:text-white">
-                              {formatCurrency(e.amount, e.currency)}
-                            </p>
-                            <p className="text-[11px] uppercase text-slate-400">{e.split_method}</p>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-slate-400">No expenses logged yet.</p>
-                  )}
-                </div>
-
-                <div className="slate-card p-5 lg:col-span-5">
-                  <h2 className="mb-4 text-base font-bold text-slate-900 dark:text-white">
-                    Recent Activity
-                  </h2>
-                  {summary?.recent_activity?.length > 0 ? (
-                    <div className="space-y-3">
-                      {summary.recent_activity.slice(0, 7).map((act) => (
-                        <div key={act.id} className="flex items-start gap-3 text-sm">
-                          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                          <div className="min-w-0">
-                            <p className="text-slate-700 dark:text-slate-200">{act.summary}</p>
-                            <p className="text-xs text-slate-400">
-                              {formatRelativeTime(act.created_at)}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-slate-400">No recent activity yet.</p>
                   )}
                 </div>
               </div>
@@ -446,9 +525,28 @@ export default function DashboardPage() {
       />
       <ExpenseModal
         open={showExpenseModal}
-        onClose={() => setShowExpenseModal(false)}
+        onClose={() => {
+          setShowExpenseModal(false);
+          setEditingExpense(null);
+        }}
         onSaved={() => loadData(selectedCurrency)}
         groups={groups}
+        initialExpense={editingExpense}
+      />
+      <ExpenseDetailDrawer
+        expense={drawerExpense}
+        loading={drawerLoading}
+        timezone={tz}
+        onClose={() => {
+          setDrawerExpense(null);
+          setDrawerLoading(false);
+        }}
+        onEdit={(exp) => {
+          setDrawerExpense(null);
+          setEditingExpense(exp);
+          setShowExpenseModal(true);
+        }}
+        onDelete={handleDeleteExpense}
       />
     </Layout>
   );

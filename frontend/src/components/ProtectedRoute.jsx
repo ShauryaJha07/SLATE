@@ -18,12 +18,12 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-navy-950">
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5] px-4 dark:bg-[#0E0E10]">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="h-9 w-9 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
-          <p className="text-sm font-medium text-slate-600 dark:text-slate-300">Loading SLATE...</p>
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#111111] border-t-transparent dark:border-[#F4F4F5] dark:border-t-transparent" />
+          <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">Loading SLATE...</p>
           {slowLoad && (
-            <p className="max-w-xs text-xs text-slate-400 dark:text-slate-500">
+            <p className="max-w-xs text-xs text-neutral-400 dark:text-neutral-500">
               Waking up the server — first load after idle can take 30–60 seconds.
             </p>
           )}
@@ -34,7 +34,7 @@ export default function ProtectedRoute({ children }) {
 
   if (!isAuthenticated && sessionError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-navy-950">
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5] px-4 dark:bg-[#0E0E10]">
         <div className="slate-card w-full max-w-sm p-6 text-center">
           <p className="text-base font-semibold text-slate-900 dark:text-white">
             Server is still waking up

@@ -143,12 +143,12 @@ export const COMMON_TIMEZONES = [
 ];
 
 export const CHART_COLORS = [
-  '#059669', // emerald
-  '#0F1F38', // deep navy
-  '#3B82F6', // blue
+  '#111111', // editorial ink
+  '#4F46E5', // indigo
+  '#15803D', // forest
   '#D97706', // amber
-  '#7C3AED', // violet
-  '#E11D48', // rose
-  '#0891B2', // cyan
-  '#64748B', // slate
+  '#DC2626', // crimson
+  '#0284C7', // steel blue
+  '#7C3AED', // plum
+  '#71717A', // neutral zinc
 ];

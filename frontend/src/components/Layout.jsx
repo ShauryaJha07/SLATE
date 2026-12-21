@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Monitor,
   Moon,
   Receipt,
   Search,
@@ -45,7 +46,7 @@ const BADGE_CACHE_TTL_MS = 30000;
 
 export default function Layout({ children, title, subtitle, actions }) {
   const { user, logout } = useAuth();
-  const { isDark, toggle } = useTheme();
+  const { mode, setMode } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -115,25 +116,25 @@ export default function Layout({ children, title, subtitle, actions }) {
         to={item.to}
         onClick={() => setSidebarOpen(false)}
         className={({ isActive }) =>
-          `flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+          `flex items-center justify-between rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors ${
             isActive
-              ? 'bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-navy-800 dark:hover:text-white'
+              ? 'bg-[#E9E9E4] text-[#111111] dark:bg-[#222226] dark:text-white'
+              : 'text-neutral-600 hover:bg-[#ECECE7] hover:text-[#111111] dark:text-neutral-400 dark:hover:bg-[#1C1C1F] dark:hover:text-[#F4F4F5]'
           }`
         }
       >
-        <span className="flex items-center gap-3">
-          <Icon className="h-[18px] w-[18px]" />
+        <span className="flex items-center gap-2.5">
+          <Icon className="h-[16px] w-[16px] stroke-[1.9]" />
           <span>{item.label}</span>
         </span>
         {item.to === '/notifications' && unreadCount > 0 && (
-          <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+          <span className="rounded-md bg-[#111111] px-1.5 py-0.5 text-[10px] font-semibold text-white dark:bg-[#F4F4F5] dark:text-[#111111]">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
         {item.to === '/groups' && inviteCount > 0 && (
           <span
-            className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white"
+            className="rounded-md bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold text-white"
             title={`${inviteCount} pending group invitation(s)`}
           >
             {inviteCount}
@@ -143,59 +144,93 @@ export default function Layout({ children, title, subtitle, actions }) {
     );
   };
 
+  const themeOptions = [
+    { id: 'light', icon: Sun, label: 'Light' },
+    { id: 'dark', icon: Moon, label: 'Dark' },
+    { id: 'system', icon: Monitor, label: 'System' },
+  ];
+
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 py-5">
+      <div className="flex items-center justify-between px-4 py-4">
         <Link to="/dashboard" onClick={() => setSidebarOpen(false)}>
-          <BrandMark size={34} />
+          <BrandMark size={28} />
         </Link>
         <button
           onClick={() => setSidebarOpen(false)}
-          className="rounded-lg p-1 text-slate-500 lg:hidden"
+          className="rounded-lg p-1 text-neutral-500 lg:hidden"
           aria-label="Close sidebar"
         >
           <X className="h-5 w-5" />
         </button>
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 pb-4">
-        <div className="space-y-1">{NAV_ITEMS.map(renderNavLink)}</div>
-        <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
-          <p className="mb-2 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Platform
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 pb-4">
+        <div className="space-y-0.5">{NAV_ITEMS.map(renderNavLink)}</div>
+        <div className="border-t border-[#E3E3DE] pt-4 dark:border-[#242428]">
+          <p className="mb-1.5 px-3 text-[10.5px] font-medium uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
+            Workspace
           </p>
-          <div className="space-y-1">{SECONDARY_ITEMS.map(renderNavLink)}</div>
+          <div className="space-y-0.5">{SECONDARY_ITEMS.map(renderNavLink)}</div>
         </div>
       </nav>
 
-      <div className="border-t border-slate-200 p-3 dark:border-slate-800">
-        <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2.5 dark:bg-navy-950/60">
+      <div className="space-y-2.5 border-t border-[#E3E3DE] p-2.5 dark:border-[#242428]">
+        {/* 3-way Light / Dark / System switcher */}
+        <div
+          className="grid grid-cols-3 gap-0.5 rounded-lg border border-[#E3E3DE] bg-[#E9E9E4]/60 p-0.5 dark:border-[#26262A] dark:bg-[#19191C]"
+          role="group"
+          aria-label="Color theme"
+        >
+          {themeOptions.map((opt) => {
+            const OptIcon = opt.icon;
+            const active = mode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setMode(opt.id)}
+                title={`${opt.label} mode`}
+                className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'bg-white text-[#111111] shadow-sm dark:bg-[#2A2A2F] dark:text-white'
+                    : 'text-neutral-500 hover:text-[#111111] dark:text-neutral-400 dark:hover:text-white'
+                }`}
+              >
+                <OptIcon className="h-3 w-3" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
           {user?.avatar_url ? (
             <img
               src={resolveMediaUrl(user.avatar_url)}
               alt={user.full_name}
-              className="h-9 w-9 rounded-full object-cover"
+              className="h-8 w-8 rounded-full object-cover"
             />
           ) : (
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-900 text-xs font-bold text-white dark:bg-emerald-600">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[11px] font-semibold text-white dark:bg-[#F4F4F5] dark:text-[#111111]">
               {getInitials(user?.full_name)}
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+            <p className="truncate text-[13px] font-medium text-[#111111] dark:text-white">
               {user?.full_name}
             </p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+            <p className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
               {user?.username ? `@${user.username} · ` : ''}
-              {user?.preferred_currency} · {user?.country}
+              {user?.preferred_currency}
             </p>
           </div>
           <button
             onClick={handleLogout}
             title="Sign out"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-rose-600 dark:hover:bg-navy-800 dark:hover:text-rose-400"
+            className="rounded-md p-1.5 text-neutral-400 transition-colors hover:bg-[#E5E5E0] hover:text-red-600 dark:hover:bg-[#242428] dark:hover:text-red-400"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -203,9 +238,9 @@ export default function Layout({ children, title, subtitle, actions }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-slate-50 dark:bg-navy-950">
+    <div className="flex min-h-screen bg-[#F7F7F5] dark:bg-[#0E0E10]">
       {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white dark:border-slate-800/80 dark:bg-navy-900 lg:block">
+      <aside className="hidden w-60 shrink-0 border-r border-[#E5E5E2] bg-[#F2F2EE] dark:border-[#232327] dark:bg-[#111113] lg:block">
         <div className="sticky top-0 h-screen">{sidebarContent}</div>
       </aside>
 
@@ -213,10 +248,10 @@ export default function Layout({ children, title, subtitle, actions }) {
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-navy-950/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="relative z-10 h-full w-64 bg-white shadow-elevated dark:bg-navy-900">
+          <aside className="relative z-10 h-full w-60 border-r border-[#E5E5E2] bg-[#F2F2EE] shadow-elevated dark:border-[#232327] dark:bg-[#111113]">
             {sidebarContent}
           </aside>
         </div>
@@ -224,53 +259,45 @@ export default function Layout({ children, title, subtitle, actions }) {
 
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800/80 dark:bg-navy-900/85 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-[#E5E5E2] bg-[#F7F7F5]/90 px-4 backdrop-blur-md dark:border-[#232327] dark:bg-[#0E0E10]/90 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 lg:hidden dark:border-slate-700 dark:text-slate-300"
+              className="rounded-lg border border-[#DCDCD8] p-1.5 text-neutral-600 lg:hidden dark:border-[#2E2E33] dark:text-neutral-300"
               aria-label="Open navigation"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4" />
             </button>
             <button
               onClick={() => setSearchOpen(true)}
-              className="flex w-44 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500 transition hover:border-slate-300 sm:w-72 dark:border-slate-700 dark:bg-navy-950 dark:text-slate-400"
+              className="flex w-44 items-center justify-between gap-2 rounded-lg border border-[#E0E0DC] bg-white px-3 py-1.5 text-xs text-neutral-500 transition-colors hover:border-[#C8C8C2] sm:w-72 dark:border-[#28282C] dark:bg-[#161618] dark:text-neutral-400 dark:hover:border-[#3A3A40]"
             >
               <span className="flex items-center gap-2 truncate">
-                <Search className="h-4 w-4 shrink-0" />
+                <Search className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">Search groups &amp; expenses...</span>
               </span>
-              <kbd className="hidden rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-semibold sm:inline dark:border-slate-600">
+              <kbd className="hidden rounded border border-[#E0E0DC] bg-[#F7F7F5] px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 sm:inline dark:border-[#323237] dark:bg-[#1E1E22] dark:text-neutral-400">
                 Ctrl K
               </kbd>
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={toggle}
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-navy-800"
-              aria-label="Toggle theme"
-              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
             <Link
               to="/notifications"
-              className="relative rounded-xl border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-navy-800"
+              className="relative rounded-lg border border-[#E0E0DC] bg-white p-1.5 text-neutral-600 transition-colors hover:bg-[#F2F2EE] dark:border-[#28282C] dark:bg-[#161618] dark:text-neutral-300 dark:hover:bg-[#1E1E22]"
               aria-label="Notifications"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-red-600" />
               )}
             </Link>
             <Link
               to="/assistant"
-              className="hidden items-center gap-1.5 rounded-xl bg-navy-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-navy-800 sm:inline-flex dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              className="hidden items-center gap-1.5 rounded-lg border border-[#DCDCD8] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:bg-[#F2F2EE] sm:inline-flex dark:border-[#2E2E33] dark:bg-[#161618] dark:text-[#F4F4F5] dark:hover:bg-[#1E1E22]"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               Ask SLATE AI
             </Link>
           </div>

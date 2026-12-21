@@ -60,27 +60,24 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-slate-50 px-4 py-12 dark:bg-navy-950">
-      {/* Subtle atmospheric glow for modern fintech depth */}
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-[120px] dark:bg-emerald-500/15" />
-
-      <div className="relative z-10 w-full max-w-[420px]">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#F7F7F5] px-4 py-12 dark:bg-[#0E0E10]">
+      <div className="w-full max-w-[400px]">
         <div className="mb-8 flex flex-col items-center text-center">
-          <Link to="/" className="transition hover:opacity-90">
-            <BrandMark size={42} />
+          <Link to="/" className="transition-opacity hover:opacity-80">
+            <BrandMark size={36} />
           </Link>
-          <h1 className="mt-5 text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
-            Sign in to your account
+          <h1 className="mt-6 text-2xl font-semibold tracking-[-0.02em] text-[#111111] dark:text-white">
+            Sign in to SLATE
           </h1>
-          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-            Split Fair. Settle Smart. Anywhere.
+          <p className="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+            Split fair. Settle smart.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white/90 p-6 shadow-elevated backdrop-blur-xl sm:p-8 dark:border-slate-800/90 dark:bg-navy-900/90">
+        <div className="rounded-xl border border-[#E5E5E2] bg-white p-6 shadow-card sm:p-7 dark:border-[#26262A] dark:bg-[#161618]">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                 {error}
               </div>
             )}
@@ -88,10 +85,10 @@ export default function LoginPage() {
             <div>
               <label className="slate-label">Email Address</label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
                 <input
                   type="email"
-                  className="slate-input pl-10"
+                  className="slate-input pl-9"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
@@ -104,10 +101,10 @@ export default function LoginPage() {
             <div>
               <label className="slate-label">Password</label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
                 <input
                   type={showPass ? 'text' : 'password'}
-                  className="slate-input pl-10 pr-10"
+                  className="slate-input pl-9 pr-9"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -117,7 +114,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3 top-2.5 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                  className="absolute right-2.5 top-2 rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
                   aria-label="Toggle password visibility"
                 >
                   {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -125,7 +122,7 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
+            <button type="submit" className="btn-primary w-full py-2.5" disabled={loading}>
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
@@ -137,20 +134,20 @@ export default function LoginPage() {
             />
           </div>
 
-          <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
             New to SLATE?{' '}
             <Link
               to="/register"
-              className="font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
+              className="font-medium text-[#111111] underline underline-offset-4 hover:opacity-75 dark:text-white"
             >
               Create an account
             </Link>
           </p>
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
+        <p className="mt-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
           By continuing, you agree to our{' '}
-          <Link to="/privacy" className="underline hover:text-slate-600 dark:hover:text-slate-300">
+          <Link to="/privacy" className="underline hover:text-neutral-600 dark:hover:text-neutral-300">
             Privacy Policy
           </Link>
           .

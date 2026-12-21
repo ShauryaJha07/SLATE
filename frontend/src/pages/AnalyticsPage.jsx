@@ -239,7 +239,7 @@ export default function AnalyticsPage() {
                   <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
                   <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Line type="monotone" dataKey="amount" stroke="#059669" strokeWidth={2.5} dot={{ r: 4 }} />
+                  <Line type="monotone" dataKey="amount" stroke="#4F46E5" strokeWidth={2.2} dot={{ r: 3.5 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -282,7 +282,7 @@ export default function AnalyticsPage() {
                   <XAxis type="number" tick={{ fontSize: 12, fill: '#64748B' }} />
                   <YAxis dataKey="group_name" type="category" width={120} tick={{ fontSize: 12, fill: '#64748B' }} />
                   <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Bar dataKey="amount" fill="#0F1F38" radius={[0, 8, 8, 0]} />
+                  <Bar dataKey="amount" fill="#18181B" radius={[0, 4, 4, 0]} maxBarSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -299,7 +299,7 @@ export default function AnalyticsPage() {
                   <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748B' }} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
                   <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
-                  <Bar dataKey="amount" fill="#10B981" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="amount" fill="#4F46E5" radius={[4, 4, 0, 0]} maxBarSize={42} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -318,7 +318,7 @@ export default function AnalyticsPage() {
                     <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
                     <Tooltip formatter={(val) => formatCurrency(val, activeCur)} />
                     <Legend />
-                    <Bar dataKey="completed" name="Completed" fill="#059669" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="completed" name="Completed" fill="#15803D" radius={[4, 4, 0, 0]} maxBarSize={36} />
                     <Bar dataKey="pending" name="Pending" fill="#D97706" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>

@@ -1,12 +1,12 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  CheckCircle2,
   Globe2,
   KeyRound,
   Layers,
   Lock,
+  Monitor,
   Moon,
   Scale,
   Sparkles,
@@ -15,72 +15,253 @@ import {
 import BrandMark from '../components/BrandMark';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { formatCurrency } from '../lib/format';
+
+const DEMO_PEOPLE = [
+  { id: 'aarav', name: 'Aarav', weight: 2 },
+  { id: 'diya', name: 'Diya', weight: 1 },
+  { id: 'kabir', name: 'Kabir', weight: 1 },
+  { id: 'meera', name: 'Meera', weight: 1 },
+];
 
 const FEATURES = [
   {
     icon: Scale,
-    title: '5 Exact Splitting Methods',
-    desc: 'Split equally, by percentage (100%), exact amounts, weighted shares, or custom labeled allocations using integer minor-unit math.',
+    title: 'Exact minor-unit math',
+    desc: 'Split equally, by percentage, exact amounts, weighted shares, or custom labels — zero floating-point drift.',
   },
   {
     icon: Layers,
-    title: 'Intelligent Debt Simplification',
-    desc: 'Minimize group transactions with exact offset detection and greedy min-cash-flow matching—complete with mathematical reconciliation proof.',
+    title: 'Smart debt simplification',
+    desc: 'Turns tangled group IOUs into the fewest possible settlement payments with full zero-sum proof.',
   },
   {
     icon: Globe2,
-    title: 'Multi-Currency Global Ledgers',
-    desc: '40+ ISO 4217 currencies including JPY, KWD, INR, EUR, USD, and GBP with verified live FX snapshots and zero silent rate invention.',
+    title: 'INR default, 40+ currencies',
+    desc: 'Built for rupees first with verified live exchange-rate snapshots whenever trips cross borders.',
   },
   {
     icon: Sparkles,
-    title: 'SLATE AI (Google Gemini)',
-    desc: 'Ask natural-language questions about spending, categories, and settlements—grounded strictly in verified backend ledger records.',
+    title: 'Grounded AI assistant',
+    desc: 'Ask natural questions about balances, categories, and settlements backed strictly by your real ledger.',
   },
   {
     icon: KeyRound,
-    title: 'External REST API & Keys',
-    desc: 'Connect external apps with scoped, hashed, revocable API keys and interactive OpenAPI/Swagger documentation.',
+    title: 'REST API & scoped keys',
+    desc: '46 documented OpenAPI endpoints with hashed, revocable X-API-Key access for external integrations.',
   },
   {
     icon: Lock,
-    title: 'Security & Audit Trail',
-    desc: 'Scrypt password hashing, session token rotation, strict group authorization, immutable settlement audit logs, and rate limiting.',
+    title: 'Privacy & consent-first',
+    desc: 'Every group invite requires explicit Accept or Decline, protected by scrypt hashing and strict isolation.',
   },
 ];
 
+function InteractiveSplitPreview() {
+  const [rawAmount, setRawAmount] = useState('2400');
+  const [selected, setSelected] = useState(['aarav', 'diya', 'kabir']);
+  const [mode, setMode] = useState('equal'); // 'equal' | 'shares'
+
+  const togglePerson = (id) => {
+    setSelected((prev) => {
+      if (prev.includes(id)) {
+        return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const calculation = useMemo(() => {
+    const num = Math.max(0, Number.parseFloat(String(rawAmount).replace(/[^0-9.]/g, '')) || 0);
+    const totalPaise = Math.round(num * 100);
+    const active = DEMO_PEOPLE.filter((p) => selected.includes(p.id));
+    if (!active.length || totalPaise === 0) {
+      return { totalPaise: 0, rows: active.map((p) => ({ ...p, paise: 0, shareLabel: '0' })) };
+    }
+    const weights = active.map((p) => (mode === 'shares' ? p.weight : 1));
+    const weightSum = weights.reduce((a, b) => a + b, 0);
+    const rawShares = weights.map((w) => (totalPaise * w) / weightSum);
+    const floored = rawShares.map((s) => Math.floor(s));
+    let remainder = totalPaise - floored.reduce((a, b) => a + b, 0);
+    // Largest-remainder distribution guarantees exact sum
+    const order = rawShares
+      .map((s, idx) => ({ idx, frac: s - floored[idx] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let i = 0; i < remainder; i += 1) {
+      floored[order[i % order.length].idx] += 1;
+    }
+    return {
+      totalPaise,
+      rows: active.map((p, i) => ({
+        ...p,
+        paise: floored[i],
+        shareLabel: mode === 'shares' ? `${p.weight}x` : '1/n',
+      })),
+    };
+  }, [rawAmount, selected, mode]);
+
+  return (
+    <div className="rounded-xl border border-[#E5E5E2] bg-white p-5 shadow-card sm:p-6 dark:border-[#26262A] dark:bg-[#161618]">
+      <div className="flex items-center justify-between border-b border-[#EFEFEB] pb-4 dark:border-[#242428]">
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            Live split calculator
+          </p>
+          <p className="mt-0.5 text-sm font-semibold text-[#111111] dark:text-white">
+            Try editing the bill
+          </p>
+        </div>
+        <div className="inline-flex rounded-lg border border-[#E5E5E2] bg-[#F7F7F5] p-0.5 dark:border-[#2A2A2F] dark:bg-[#111113]">
+          {['equal', 'shares'].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMode(m)}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium capitalize transition-colors ${
+                mode === m
+                  ? 'bg-white text-[#111111] shadow-sm dark:bg-[#26262A] dark:text-white'
+                  : 'text-neutral-500 hover:text-[#111111] dark:text-neutral-400 dark:hover:text-white'
+              }`}
+            >
+              {m === 'equal' ? 'Equal' : 'Weighted'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Amount input */}
+      <div className="mt-4">
+        <label className="slate-label" htmlFor="demo-bill-amount">
+          Bill total (INR)
+        </label>
+        <div className="relative">
+          <span className="pointer-events-none absolute left-3 top-2 text-sm font-medium text-neutral-400">
+            ₹
+          </span>
+          <input
+            id="demo-bill-amount"
+            type="number"
+            min="0"
+            step="1"
+            value={rawAmount}
+            onChange={(e) => setRawAmount(e.target.value)}
+            className="slate-input tabular-nums pl-7 text-base font-semibold"
+            placeholder="2400"
+          />
+        </div>
+      </div>
+
+      {/* Member selector */}
+      <div className="mt-4">
+        <p className="slate-label">Split between</p>
+        <div className="flex flex-wrap gap-1.5">
+          {DEMO_PEOPLE.map((person) => {
+            const active = selected.includes(person.id);
+            return (
+              <button
+                key={person.id}
+                type="button"
+                onClick={() => togglePerson(person.id)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? 'border-[#111111] bg-[#111111] text-white dark:border-[#F4F4F5] dark:bg-[#F4F4F5] dark:text-[#111111]'
+                    : 'border-[#DCDCD8] bg-white text-neutral-600 hover:bg-[#F5F5F3] dark:border-[#2E2E33] dark:bg-[#111113] dark:text-neutral-400 dark:hover:bg-[#1C1C1F]'
+                }`}
+              >
+                {person.name}
+                {mode === 'shares' && active && (
+                  <span className="ml-1 opacity-70">({person.weight}x)</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Breakdown rows */}
+      <div className="mt-5 divide-y divide-[#EFEFEB] border-y border-[#EFEFEB] dark:divide-[#242428] dark:border-[#242428]">
+        {calculation.rows.map((row) => (
+          <div key={row.id} className="flex items-center justify-between py-2.5 text-sm">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F2F2EE] text-[10px] font-semibold text-[#111111] dark:bg-[#242428] dark:text-neutral-200">
+                {row.name[0]}
+              </span>
+              <span className="font-medium text-[#111111] dark:text-neutral-100">{row.name}</span>
+              <span className="text-[11px] text-neutral-400">{row.shareLabel}</span>
+            </div>
+            <span className="tabular-nums font-medium text-[#111111] dark:text-white">
+              {formatCurrency(row.paise / 100, 'INR')}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3.5 flex items-center justify-between text-xs">
+        <span className="font-medium text-[#15803D] dark:text-[#4ADE80]">
+          Reconciled · ₹0.00 rounding drift
+        </span>
+        <span className="tabular-nums font-semibold text-neutral-600 dark:text-neutral-300">
+          Sum: {formatCurrency(calculation.totalPaise / 100, 'INR')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function LandingPage() {
-  const { isDark, toggle } = useTheme();
+  const { mode, setMode } = useTheme();
   const { isAuthenticated } = useAuth();
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-navy-950 dark:text-slate-100">
-      {/* Top nav */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-navy-950/85">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <BrandMark size={34} />
-          <div className="flex items-center gap-3">
-            <button
-              onClick={toggle}
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-navy-900"
-              aria-label="Toggle theme"
+    <div className="min-h-screen bg-[#F7F7F5] text-[#111111] dark:bg-[#0E0E10] dark:text-[#F4F4F5]">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-[#E5E5E2] bg-[#F7F7F5]/90 backdrop-blur-md dark:border-[#232327] dark:bg-[#0E0E10]/90">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <BrandMark size={28} />
+          <div className="flex items-center gap-2.5">
+            <div
+              className="hidden items-center gap-0.5 rounded-lg border border-[#E2E2DD] bg-white p-0.5 sm:inline-flex dark:border-[#28282C] dark:bg-[#161618]"
+              role="group"
+              aria-label="Color theme"
             >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+              {[
+                { id: 'light', icon: Sun, title: 'Light mode' },
+                { id: 'dark', icon: Moon, title: 'Dark mode' },
+                { id: 'system', icon: Monitor, title: 'System mode' },
+              ].map((opt) => {
+                const OptIcon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMode(opt.id)}
+                    title={opt.title}
+                    aria-label={opt.title}
+                    className={`rounded-md p-1.5 transition-colors ${
+                      mode === opt.id
+                        ? 'bg-[#F0F0EC] text-[#111111] dark:bg-[#2A2A2F] dark:text-white'
+                        : 'text-neutral-400 hover:text-[#111111] dark:hover:text-white'
+                    }`}
+                  >
+                    <OptIcon className="h-3.5 w-3.5" />
+                  </button>
+                );
+              })}
+            </div>
             {isAuthenticated ? (
-              <Link to="/dashboard" className="btn-primary py-2 text-sm">
-                Open Dashboard <ArrowRight className="h-4 w-4" />
+              <Link to="/dashboard" className="btn-primary py-1.5 text-xs">
+                Dashboard <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             ) : (
               <>
                 <Link
                   to="/login"
-                  className="hidden px-3 py-2 text-sm font-semibold text-slate-700 transition hover:text-navy-900 sm:inline-block dark:text-slate-300 dark:hover:text-white"
+                  className="px-3 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:text-[#111111] dark:text-neutral-300 dark:hover:text-white"
                 >
-                  Sign In
+                  Sign in
                 </Link>
-                <Link to="/register" className="btn-primary py-2 text-sm">
-                  Get Started <ArrowRight className="h-4 w-4" />
+                <Link to="/register" className="btn-primary py-1.5 text-sm">
+                  Get started
                 </Link>
               </>
             )}
@@ -88,132 +269,97 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-slate-200 bg-white dark:border-slate-800/80 dark:bg-navy-900">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-24">
+      {/* Editorial Split Hero */}
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-14 sm:px-6 sm:pt-20 lg:px-8">
+        <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-              Global Group Expense &amp; Settlement Platform
-            </div>
-            <h1 className="text-4xl font-extrabold tracking-tight text-navy-900 sm:text-5xl lg:text-[3.5rem] lg:leading-[1.08] dark:text-white">
-              Split Fair.
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
+              Group Expense Ledger
+            </p>
+            <h1 className="mt-4 text-4xl font-semibold tracking-[-0.035em] text-[#111111] sm:text-5xl lg:text-[3.4rem] lg:leading-[1.06] dark:text-white">
+              Split bills cleanly.
               <br />
-              Settle Smart.{' '}
-              <span className="text-emerald-600 dark:text-emerald-400">Anywhere.</span>
+              Settle in fewer transfers.
             </h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-              SLATE helps international travelers, roommates, families, and teams track shared
-              expenses across currencies with exact minor-unit accuracy, automated debt
-              simplification, and a Gemini-powered AI financial assistant.
+            <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-neutral-600 sm:text-base dark:text-neutral-400">
+              Track shared trips, flats, and dinners with exact rupee math, automatic debt
+              simplification, consent-based group invites, and a grounded AI assistant.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link to={isAuthenticated ? '/dashboard' : '/register'} className="btn-primary px-6 py-3 text-sm">
-                Start with SLATE <ArrowRight className="h-4 w-4" />
+              <Link
+                to={isAuthenticated ? '/dashboard' : '/register'}
+                className="btn-primary px-5 py-2.5 text-sm"
+              >
+                {isAuthenticated ? 'Open workspace' : 'Create free account'}
+                <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link to="/login" className="btn-secondary px-6 py-3 text-sm">
-                Sign in to workspace
+              <Link to="/login" className="btn-secondary px-5 py-2.5 text-sm">
+                Sign in
               </Link>
             </div>
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Zero floating-point rounding drift
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" /> 40+ ISO 4217 currencies
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" /> REST API + Swagger docs
-              </span>
+            <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[#E5E5E2] pt-6 text-xs text-neutral-500 dark:border-[#242428] dark:text-neutral-400">
+              <span>Zero rounding drift</span>
+              <span className="h-1 w-1 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+              <span>INR default · 40+ currencies</span>
+              <span className="h-1 w-1 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+              <span>46 REST API endpoints</span>
             </div>
           </div>
 
-          {/* Product UI Illustration */}
           <div className="lg:col-span-5">
-            <div className="rounded-3xl border border-slate-200 bg-navy-900 p-6 text-white shadow-elevated dark:border-slate-700/80 dark:bg-navy-950">
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Ledger Example · Simplification
-                  </p>
-                  <p className="mt-1 text-lg font-bold">Debt Offset Preview</p>
-                </div>
-                <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300">
-                  Reconciled = 0
-                </span>
-              </div>
-              <div className="mt-4 space-y-2.5 text-sm">
-                <div className="flex items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5">
-                  <span className="text-slate-300">Person A owes Person B</span>
-                  <span className="tabular-nums font-semibold text-slate-100">₹300.00</span>
-                </div>
-                <div className="flex items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5">
-                  <span className="text-slate-300">Person B owes Person C</span>
-                  <span className="tabular-nums font-semibold text-slate-100">₹200.00</span>
-                </div>
-                <div className="flex items-center justify-between rounded-xl bg-white/5 px-3.5 py-2.5">
-                  <span className="text-slate-300">Person C owes Person A</span>
-                  <span className="tabular-nums font-semibold text-slate-100">₹100.00</span>
-                </div>
-              </div>
-              <div className="mt-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
-                  Simplified Settlement Plan (2 payments)
-                </p>
-                <div className="mt-2.5 space-y-2 text-sm font-medium">
-                  <div className="flex items-center justify-between">
-                    <span>Person A → Person B</span>
-                    <span className="tabular-nums text-emerald-300">₹100.00 INR</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Person A → Person C</span>
-                    <span className="tabular-nums text-emerald-300">₹100.00 INR</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <InteractiveSplitPreview />
           </div>
         </div>
       </section>
 
-      {/* Feature Grid */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="mb-12 max-w-2xl">
-          <h2 className="text-3xl font-bold tracking-tight text-navy-900 dark:text-white">
-            Engineered for accuracy across borders
-          </h2>
-          <p className="mt-3 text-slate-600 dark:text-slate-400">
-            Built with deterministic ledger accounting, strict access isolation, and transparent
-            currency handling.
-          </p>
-        </div>
+      {/* Feature index — calm hairline grid, no card soup */}
+      <section className="border-t border-[#E5E5E2] bg-white py-16 dark:border-[#232327] dark:bg-[#111113]">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-10 max-w-xl">
+            <p className="text-xs font-medium uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
+              Capabilities
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.025em] text-[#111111] sm:text-3xl dark:text-white">
+              Built like a real ledger, not a spreadsheet.
+            </h2>
+          </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((f) => {
-            const Icon = f.icon;
-            return (
-              <div key={f.title} className="slate-card p-6">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                  <Icon className="h-5 w-5" />
+          <div className="grid grid-cols-1 gap-x-8 gap-y-10 border-t border-[#E5E5E2] pt-10 md:grid-cols-2 lg:grid-cols-3 dark:border-[#242428]">
+            {FEATURES.map((f) => {
+              const Icon = f.icon;
+              return (
+                <div key={f.title}>
+                  <Icon className="h-5 w-5 stroke-[1.75] text-[#111111] dark:text-[#F4F4F5]" />
+                  <h3 className="mt-3 text-[15px] font-semibold tracking-[-0.01em] text-[#111111] dark:text-white">
+                    {f.title}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    {f.desc}
+                  </p>
                 </div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">{f.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                  {f.desc}
-                </p>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white py-8 dark:border-slate-800 dark:bg-navy-900">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
-          <BrandMark size={28} />
-          <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
-            <Link to="/privacy" className="hover:text-emerald-600 hover:underline dark:hover:text-emerald-400">
-              Privacy Policy
+      <footer className="border-t border-[#E5E5E2] bg-[#F7F7F5] py-7 dark:border-[#232327] dark:bg-[#0E0E10]">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-neutral-500 sm:flex-row sm:px-6 lg:px-8 dark:text-neutral-400">
+          <div className="flex items-center gap-2.5">
+            <BrandMark size={22} />
+            <span>· Split Fair. Settle Smart.</span>
+          </div>
+          <div className="flex items-center gap-5">
+            <Link to="/privacy" className="hover:text-[#111111] dark:hover:text-white">
+              Privacy
             </Link>
-            <span>SLATE — Split Fair. Settle Smart. Anywhere.</span>
+            <Link to="/login" className="hover:text-[#111111] dark:hover:text-white">
+              Sign in
+            </Link>
+            <Link to="/register" className="hover:text-[#111111] dark:hover:text-white">
+              Register
+            </Link>
           </div>
         </div>
       </footer>

@@ -4,7 +4,7 @@ import Layout from '../components/Layout';
 import EmptyState from '../components/EmptyState';
 import ExpenseModal from '../components/ExpenseModal';
 import ConfirmDialog from '../components/ConfirmDialog';
-import Modal from '../components/Modal';
+import ExpenseDetailDrawer from '../components/ExpenseDetailDrawer';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -387,61 +387,21 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      {/* Detail modal */}
-      <Modal
-        open={Boolean(viewing)}
+      {/* Slide-over detail drawer */}
+      <ExpenseDetailDrawer
+        expense={viewing}
+        timezone={tz}
         onClose={() => setViewing(null)}
-        title={viewing?.title || 'Expense Details'}
-        subtitle={viewing ? `${viewing.group_name} · ${viewing.category}` : ''}
-      >
-        {viewing && (
-          <div className="space-y-4 text-sm">
-            <div className="rounded-xl bg-slate-50 p-4 dark:bg-navy-950">
-              <p className="text-xs font-semibold uppercase text-slate-400">Total Amount</p>
-              <p className="tabular-nums mt-1 text-2xl font-bold text-slate-900 dark:text-white">
-                {formatCurrency(viewing.amount, viewing.currency)}
-              </p>
-              {viewing.currency !== viewing.group_currency && viewing.converted_amount && (
-                <p className="mt-1 text-xs text-slate-500">
-                  Historical conversion: {formatCurrency(viewing.converted_amount, viewing.group_currency)} (rate{' '}
-                  {viewing.exchange_rate_used} via {viewing.exchange_rate_source})
-                </p>
-              )}
-              <p className="mt-2 text-xs text-slate-500">
-                Paid by <strong>{viewing.paid_by?.full_name}</strong> on{' '}
-                {formatDate(viewing.expense_date, tz)}
-              </p>
-            </div>
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                Participant Allocations ({viewing.split_method})
-              </p>
-              <div className="space-y-1.5">
-                {viewing.allocations.map((a) => (
-                  <div
-                    key={a.user_id}
-                    className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2 dark:border-slate-800"
-                  >
-                    <span className="font-medium text-slate-800 dark:text-slate-200">
-                      {a.user?.full_name}
-                      {a.label && <span className="ml-1.5 text-xs text-slate-400">({a.label})</span>}
-                    </span>
-                    <span className="tabular-nums font-semibold text-slate-900 dark:text-white">
-                      {formatCurrency(a.share_amount, viewing.currency)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            {(viewing.description || viewing.notes) && (
-              <div className="rounded-xl border border-slate-200 p-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
-                {viewing.description && <p>{viewing.description}</p>}
-                {viewing.notes && <p className="mt-1 text-slate-400">Note: {viewing.notes}</p>}
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
+        onEdit={(exp) => {
+          setViewing(null);
+          setEditing(exp);
+          setShowModal(true);
+        }}
+        onDelete={(exp) => {
+          setViewing(null);
+          setDeleting(exp);
+        }}
+      />
 
       <ExpenseModal
         open={showModal}

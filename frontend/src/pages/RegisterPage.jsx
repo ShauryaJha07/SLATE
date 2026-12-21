@@ -80,26 +80,24 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-slate-50 px-4 py-10 dark:bg-navy-950">
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-[120px] dark:bg-emerald-500/15" />
-
-      <div className="relative z-10 w-full max-w-lg">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <Link to="/" className="transition hover:opacity-90">
-            <BrandMark size={42} />
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#F7F7F5] px-4 py-10 dark:bg-[#0E0E10]">
+      <div className="w-full max-w-[460px]">
+        <div className="mb-7 flex flex-col items-center text-center">
+          <Link to="/" className="transition-opacity hover:opacity-80">
+            <BrandMark size={36} />
           </Link>
-          <h1 className="mt-5 text-[26px] font-bold tracking-tight text-slate-900 dark:text-white">
-            Create your SLATE account
+          <h1 className="mt-5 text-2xl font-semibold tracking-[-0.02em] text-[#111111] dark:text-white">
+            Create your account
           </h1>
-          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-            Start splitting expenses fairly across any country and currency.
+          <p className="mt-1.5 text-sm text-neutral-500 dark:text-neutral-400">
+            Defaults to INR (₹) — switch to any of 40+ currencies anytime.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white/90 p-6 shadow-elevated backdrop-blur-xl sm:p-8 dark:border-slate-800/90 dark:bg-navy-900/90">
+        <div className="rounded-xl border border-[#E5E5E2] bg-white p-6 shadow-card sm:p-7 dark:border-[#26262A] dark:bg-[#161618]">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                 {error}
               </div>
             )}
@@ -230,11 +228,11 @@ export default function RegisterPage() {
             />
           </div>
 
-          <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
             Already have an account?{' '}
             <Link
               to="/login"
-              className="font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
+              className="font-medium text-[#111111] underline underline-offset-4 hover:opacity-75 dark:text-white"
             >
               Sign in
             </Link>
