@@ -6,30 +6,53 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState('');
 
   const clearSession = useCallback(() => {
     setStoredToken(null);
     setUser(null);
+    setSessionError('');
   }, []);
 
-  useEffect(() => {
-    setUnauthorizedHandler(clearSession);
+  const bootstrapSession = useCallback(() => {
     const token = getStoredToken();
     if (!token) {
+      setSessionError('');
       setLoading(false);
       return;
     }
+    setLoading(true);
+    setSessionError('');
     api
       .getMe()
-      .then((me) => setUser(me))
-      .catch(() => clearSession())
+      .then((me) => {
+        setUser(me);
+        setSessionError('');
+      })
+      .catch((err) => {
+        // Only clear saved login token on actual auth rejection (401/403).
+        // Never log the user out due to a temporary Render cold-start timeout or network blip.
+        if (err?.status === 401 || err?.status === 403) {
+          clearSession();
+        } else {
+          setSessionError(
+            err?.message || 'Unable to connect to the server. Please try again.'
+          );
+        }
+      })
       .finally(() => setLoading(false));
   }, [clearSession]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(clearSession);
+    bootstrapSession();
+  }, [clearSession, bootstrapSession]);
 
   const login = useCallback(async (email, password) => {
     const res = await api.login({ email, password });
     setStoredToken(res.access_token);
     setUser(res.user);
+    setSessionError('');
     return res.user;
   }, []);
 
@@ -37,6 +60,7 @@ export function AuthProvider({ children }) {
     const res = await api.loginWithGoogle(payload);
     setStoredToken(res.access_token);
     setUser(res.user);
+    setSessionError('');
     return res.user;
   }, []);
 
@@ -44,6 +68,7 @@ export function AuthProvider({ children }) {
     const res = await api.register(payload);
     setStoredToken(res.access_token);
     setUser(res.user);
+    setSessionError('');
     return res.user;
   }, []);
 
@@ -77,12 +102,15 @@ export function AuthProvider({ children }) {
       value={{
         user,
         loading,
+        sessionError,
         isAuthenticated: Boolean(user),
         login,
         loginWithGoogle,
         register,
         logout,
         refreshUser,
+        retrySession: bootstrapSession,
+        clearSession,
         setUser,
         applyAuthUpdate,
       }}

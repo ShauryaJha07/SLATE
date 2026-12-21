@@ -34,7 +34,14 @@ export function setUnauthorizedHandler(fn) {
 }
 
 export async function apiRequest(path, options = {}) {
-  const { method = 'GET', body, headers = {}, isFormData = false, skipAuth = false } = options;
+  const {
+    method = 'GET',
+    body,
+    headers = {},
+    isFormData = false,
+    skipAuth = false,
+    timeoutMs = 65000,
+  } = options;
   const token = skipAuth ? null : getStoredToken();
 
   const reqHeaders = { ...headers };
@@ -45,11 +52,32 @@ export async function apiRequest(path, options = {}) {
     reqHeaders['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers: reqHeaders,
-    body: isFormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: reqHeaders,
+      body: isFormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller?.signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new ApiError(
+        'Request timed out. The server may still be waking up — please retry.',
+        504
+      );
+    }
+    throw new ApiError(
+      'Unable to reach the server. Please check your connection and try again.',
+      0
+    );
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
