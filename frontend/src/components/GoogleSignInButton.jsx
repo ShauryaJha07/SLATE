@@ -3,6 +3,24 @@ import { api } from '../lib/api';
 
 const OAUTH_STATE_KEY = 'slate_google_oauth_state';
 const OAUTH_PREFS_KEY = 'slate_google_oauth_prefs';
+const CACHED_CLIENT_ID_KEY = 'slate_google_client_id';
+
+function readCachedClientId() {
+  try {
+    return localStorage.getItem(CACHED_CLIENT_ID_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeCachedClientId(id) {
+  try {
+    if (id) localStorage.setItem(CACHED_CLIENT_ID_KEY, id);
+    else localStorage.removeItem(CACHED_CLIENT_ID_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function GoogleIcon() {
   return (
@@ -74,30 +92,52 @@ export default function GoogleSignInButton({
   label = 'Continue with Google',
   signupPrefs = null,
 }) {
-  const [clientId, setClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
-  const [configured, setConfigured] = useState(Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID));
-  const [loaded, setLoaded] = useState(false);
+  const initialClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || readCachedClientId();
+  const [clientId, setClientId] = useState(initialClientId);
+  const [configured, setConfigured] = useState(Boolean(initialClientId));
+  const [loaded, setLoaded] = useState(Boolean(initialClientId));
   const [redirecting, setRedirecting] = useState(false);
 
   useEffect(() => {
     let active = true;
-    api
-      .getAuthProviders()
-      .then((res) => {
-        if (!active) return;
-        const id = res?.google_client_id || import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
-        setClientId(id);
-        setConfigured(Boolean(id));
-      })
-      .catch(() => {
-        if (!active) return;
-        setConfigured(Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID));
-      })
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
+    let retryTimer = null;
+
+    const fetchProviders = (attempt = 0) => {
+      api
+        .getAuthProviders()
+        .then((res) => {
+          if (!active) return;
+          if (res?.google_enabled === false) {
+            writeCachedClientId('');
+            setClientId('');
+            setConfigured(false);
+            setLoaded(true);
+            return;
+          }
+          const id = res?.google_client_id || import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+          if (id) writeCachedClientId(id);
+          setClientId(id);
+          setConfigured(Boolean(id));
+          setLoaded(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          if (attempt < 2) {
+            retryTimer = setTimeout(() => fetchProviders(attempt + 1), 2500);
+            return;
+          }
+          // Keep any cached/env client ID visible if the backend is temporarily waking up
+          const fallback = import.meta.env.VITE_GOOGLE_CLIENT_ID || readCachedClientId();
+          setClientId(fallback);
+          setConfigured(Boolean(fallback));
+          setLoaded(true);
+        });
+    };
+
+    fetchProviders(0);
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, []);
 
@@ -130,7 +170,25 @@ export default function GoogleSignInButton({
     }
   };
 
-  if (!loaded || !configured) {
+  if (!loaded && !configured) {
+    return (
+      <div className="space-y-4">
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+          <span className="mx-3 shrink-0 text-[11px] font-medium uppercase tracking-widest text-slate-400 dark:text-slate-500">
+            or continue with
+          </span>
+          <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+        </div>
+        <div className="flex h-11 w-full animate-pulse items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-slate-100 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-navy-800/60 dark:text-slate-400">
+          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" />
+          Loading Google Sign-In...
+        </div>
+      </div>
+    );
+  }
+
+  if (!configured) {
     return null;
   }
 
