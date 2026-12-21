@@ -50,7 +50,7 @@ SLATE's backend and frontend already support **Google Identity Services OAuth 2.
    - **Application type:** `Web application`
    - **Name:** `SLATE Web`
    - **Authorized JavaScript origins** (add both):
-     - `https://slate-dun-xi.vercel.app`
+     - `https://slate-split.vercel.app`
      - `http://localhost:5173`
 4. Click **`Create`** and copy the **Client ID** (looks like `1234567890-abcdef.apps.googleusercontent.com` — **you do NOT need the Client Secret**).
 5. Add that Client ID in **Render → `SLATE` → `Environment`**:

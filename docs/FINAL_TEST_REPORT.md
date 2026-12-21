@@ -4,7 +4,7 @@
 **Tagline:** *Split Fair. Settle Smart. Anywhere.*  
 **Course:** Introduction to Generative AI Applications (`BTIN135`) — CIA-2/3  
 **Date Verified:** 20 December 2026  
-**Frontend (Vercel):** `https://slate-dun-xi.vercel.app`  
+**Frontend (Vercel):** `https://slate-split.vercel.app`  
 **Backend API (Render + Supabase PostgreSQL):** `https://slate-bha8.onrender.com`  
 **Swagger / OpenAPI Docs:** `https://slate-bha8.onrender.com/docs` (`46` documented routes)  
 **Personal GitHub Repo:** `https://github.com/ShauryaJha07/SLATE` (latest commit: `63c9c7f`)
@@ -61,7 +61,7 @@
 
 ## 2. Live Production QA Probes (`27 / 27 PASSED`)
 
-- **Vercel Frontend (`https://slate-dun-xi.vercel.app`):**
+- **Vercel Frontend (`https://slate-split.vercel.app`):**
   - `/`, `/login`, `/register`, `/privacy` → all **HTTP 200**
   - Live JS bundle (`/assets/index-DUdLIpGR.js`) confirmed to contain: OAuth 2.0 redirect flow, `@username` availability check, `Pending Group Invitations` card, Privacy Policy content, `Download JSON Backup`, and **zero** leaked Gemini keys.
   - Security headers verified: `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin-allow-popups`.
@@ -74,7 +74,7 @@
   - `/api/groups` → blocks unauthenticated (`HTTP 401`) and forged `X-API-Key` (`HTTP 401`)
   - `/api/currencies/rates?base=USD` → `HTTP 200` (`open.er-api.com`, `40` currencies, `USD_INR=92.668193`)
   - `/api/currencies/convert?amount=100&from=USD&to=INR` → `HTTP 200` (`9266.82 INR`)
-  - CORS preflight for `/api/auth/login` and `/api/auth/google` → `HTTP 200`, `ACAO: https://slate-dun-xi.vercel.app`
+  - CORS preflight for `/api/auth/login` and `/api/auth/google` → `HTTP 200`, `ACAO: https://slate-split.vercel.app`
   - Security headers verified: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`.
 
 ---

@@ -63,7 +63,7 @@ Overall Rating (1-5):
 | # | Requirement | Status | Notes |
 | --- | --- | --- | --- |
 | 1 | Application is fully functional | **Verified locally** | Backend API, DB, live Gemini AI, live FX, and Vite React frontend verified locally |
-| 2 | Application is deployed and accessible | **Verified live** | Frontend `https://slate-dun-xi.vercel.app` (200), Backend `https://slate-bha8.onrender.com` (200), CORS verified (200) |
+| 2 | Application is deployed and accessible | **Verified live** | Frontend `https://slate-split.vercel.app` (200), Backend `https://slate-bha8.onrender.com` (200), CORS verified (200) |
 | 3 | Direct Gemini or Grok API integration works | **Verified live** | Official `google-genai` SDK (`v1beta`, `gemini-3.5-flash-lite`) verified live with backend-only `GEMINI_API_KEY` |
 | 4 | External API endpoints work correctly | **Verified (20/20 tests)** | 37 endpoints verified via OpenAPI, pytest suite, and live HTTP probes |
 | 5 | API key authentication works | **Verified** | Creation, one-time display, HMAC hashing, `read`/`write` scopes, revocation, cURL/JS/Python snippets |

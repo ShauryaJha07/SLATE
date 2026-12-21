@@ -210,7 +210,7 @@ Within each independent currency ledger:
 
 ## Live Deployment
 
-- **Frontend (Vercel):** `https://slate-dun-xi.vercel.app`
+- **Frontend (Vercel):** `https://slate-split.vercel.app`
 - **Backend API (Render):** `https://slate-bha8.onrender.com`
 - **Interactive Swagger Docs:** `https://slate-bha8.onrender.com/docs`
 - **Health Check:** `https://slate-bha8.onrender.com/api/health`

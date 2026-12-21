@@ -114,8 +114,8 @@
 
 ### Pending / Remaining User-Only Actions (Before 5 Jan / 15 Jan 2027)
 - [x] Deployed backend + Supabase PostgreSQL on Render (`https://slate-bha8.onrender.com`) — `/api/health`, `/openapi.json` (37 routes), `/api/currencies` (40), and live FX (`open.er-api.com`) verified **HTTP 200**
-- [x] Deployed frontend on Vercel (`https://slate-dun-xi.vercel.app`) — **HTTP 200** verified
-- [x] Updated Render `CORS_ORIGINS` & `FRONTEND_URL` to `https://slate-dun-xi.vercel.app` — live CORS preflight verified **HTTP 200** (`access-control-allow-origin: https://slate-dun-xi.vercel.app`, `allow-credentials: true`)
+- [x] Deployed frontend on Vercel (`https://slate-split.vercel.app`) — **HTTP 200** verified
+- [x] Updated Render `CORS_ORIGINS` & `FRONTEND_URL` to `https://slate-split.vercel.app` — live CORS preflight verified **HTTP 200** (`access-control-allow-origin: https://slate-split.vercel.app`, `allow-credentials: true`)
 - [ ] Smoke-test live deployed auth, groups, 5 splits, settlements, `SLATE AI`, and `X-API-Key` in browser
 - [ ] Commit & push updated docs (`README.md`, `docs/`) to `https://github.com/ShauryaJha07/SLATE`
 - [ ] Complete faculty review (deadline: **5 January 2027**) and log feedback below
