@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import UPLOADS_DIR, get_settings
 from app.core.rate_limit import rate_limiter
 from app.database import init_db
+from app.services.ai_service import warmup_gemini_client
 from app.routers import (
     ai,
     api_keys,
@@ -35,6 +36,7 @@ settings = get_settings()
 async def lifespan(_app: FastAPI):
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     init_db()
+    warmup_gemini_client()
     yield
 
 

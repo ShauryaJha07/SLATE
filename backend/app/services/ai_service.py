@@ -9,13 +9,14 @@ Security & Accuracy Guarantees:
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models.entities import Expense, Group, GroupMember, Settlement, User
@@ -38,6 +39,55 @@ class AiServiceError(RuntimeError):
 
 
 _TRANSIENT_GEMINI_CODES = {500, 502, 503, 504}
+_CLIENT_CACHE: dict[tuple[str, int], Any] = {}
+_CLIENT_CACHE_LOCK = threading.Lock()
+
+
+def _get_gemini_client(api_key: str, timeout_ms: int, genai_mod: Any, genai_types: Any) -> Any:
+    """Reuse a keep-alive Gemini client per (api_key, timeout_ms) and disable stacked SDK retries."""
+    http_options = genai_types.HttpOptions(
+        api_version="v1beta",
+        timeout=timeout_ms,
+        retry_options=genai_types.HttpRetryOptions(attempts=1),
+    )
+    client_cls = getattr(genai_mod, "Client", None)
+    # Bypass cache when unit tests patch google.genai.Client
+    is_mock = getattr(client_cls, "__module__", "").startswith("unittest.mock")
+    if is_mock:
+        return client_cls(api_key=api_key, http_options=http_options)
+
+    cache_key = (api_key, timeout_ms)
+    with _CLIENT_CACHE_LOCK:
+        cached = _CLIENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        client = client_cls(api_key=api_key, http_options=http_options)
+        if len(_CLIENT_CACHE) > 4:
+            _CLIENT_CACHE.clear()
+        _CLIENT_CACHE[cache_key] = client
+        return client
+
+
+def warmup_gemini_client() -> None:
+    """Pre-import google-genai and initialize the keep-alive client at server startup."""
+    settings = get_settings()
+    if settings.environment.lower() == "test":
+        return
+    api_key = settings.resolved_gemini_api_key()
+    if not api_key:
+        return
+    try:
+        from google import genai
+        from google.genai import types as genai_types
+
+        _get_gemini_client(
+            api_key,
+            int(min(settings.gemini_timeout_seconds, 20.0) * 1000),
+            genai,
+            genai_types,
+        )
+    except Exception:
+        pass
 
 
 def _generate_content_with_retry(
@@ -50,7 +100,7 @@ def _generate_content_with_retry(
     max_retries: int = 2,
 ) -> Any:
     """Call Gemini generate_content with short backoff retries on transient 5xx spikes."""
-    delay = 0.8
+    delay = 0.4
     for attempt in range(max_retries + 1):
         try:
             return client.models.generate_content(
@@ -124,24 +174,45 @@ def build_verified_user_context(db: Session, user: User, group_id: int | None = 
     largest_expenses: list[dict[str, Any]] = []
     recurring_bills: list[dict[str, Any]] = []
 
-    for group in groups:
-        members = db.query(GroupMember).filter(GroupMember.group_id == group.id).all()
-        member_ids = [m.user_id for m in members]
-        users_rows = db.query(User).filter(User.id.in_(member_ids)).all() if member_ids else []
-        user_lookup = {u.id: {"id": u.id, "full_name": u.full_name} for u in users_rows}
+    # Bulk-load all group relations in 4 constant SQL queries (eliminates N+1 latency on remote DBs)
+    group_ids = [g.id for g in groups]
+    members_by_group: dict[int, list[int]] = defaultdict(list)
+    all_member_ids: set[int] = set()
+    expenses_by_group: dict[int, list[Expense]] = defaultdict(list)
+    settlements_by_group: dict[int, list[Settlement]] = defaultdict(list)
+    user_lookup_all: dict[int, dict[str, Any]] = {}
 
-        exp_rows = (
+    if group_ids:
+        for m in db.query(GroupMember).filter(GroupMember.group_id.in_(group_ids)).all():
+            members_by_group[m.group_id].append(m.user_id)
+            all_member_ids.add(m.user_id)
+
+        if all_member_ids:
+            for u in db.query(User).filter(User.id.in_(all_member_ids)).all():
+                user_lookup_all[u.id] = {"id": u.id, "full_name": u.full_name}
+
+        for e in (
             db.query(Expense)
-            .filter(Expense.group_id == group.id)
+            .options(selectinload(Expense.allocations))
+            .filter(Expense.group_id.in_(group_ids))
             .order_by(Expense.expense_date.desc())
             .all()
-        )
-        stl_rows = (
+        ):
+            expenses_by_group[e.group_id].append(e)
+
+        for s in (
             db.query(Settlement)
-            .filter(Settlement.group_id == group.id)
+            .filter(Settlement.group_id.in_(group_ids))
             .order_by(Settlement.created_at.desc())
             .all()
-        )
+        ):
+            settlements_by_group[s.group_id].append(s)
+
+    for group in groups:
+        member_ids = members_by_group[group.id]
+        user_lookup = {mid: user_lookup_all[mid] for mid in member_ids if mid in user_lookup_all}
+        exp_rows = expenses_by_group[group.id]
+        stl_rows = settlements_by_group[group.id]
 
         ledger_expenses = [
             LedgerExpense(
@@ -366,7 +437,7 @@ def ask_slate_ai(
                     )
                 )
 
-    context_block = json.dumps(context, indent=2)
+    context_block = json.dumps(context, separators=(",", ":"))
     contents.append(
         genai_types.Content(
             role="user",
@@ -374,7 +445,7 @@ def ask_slate_ai(
                 genai_types.Part.from_text(
                     text=(
                         "VERIFIED SLATE BACKEND DATA (STRICTLY AUTHORITATIVE, JSON):\n"
-                        f"```json\n{context_block}\n```\n\n"
+                        f"{context_block}\n\n"
                         f"USER QUESTION:\n{question.strip()}"
                     )
                 )
@@ -383,12 +454,11 @@ def ask_slate_ai(
     )
 
     try:
-        client = genai.Client(
-            api_key=api_key,
-            http_options=genai_types.HttpOptions(
-                api_version="v1beta",
-                timeout=int(settings.gemini_timeout_seconds * 1000),
-            ),
+        client = _get_gemini_client(
+            api_key,
+            int(min(settings.gemini_timeout_seconds, 20.0) * 1000),
+            genai,
+            genai_types,
         )
         response = _generate_content_with_retry(
             client,
@@ -397,7 +467,7 @@ def ask_slate_ai(
             config=genai_types.GenerateContentConfig(
                 system_instruction=SYSTEM_INSTRUCTION,
                 temperature=0.25,
-                max_output_tokens=1024,
+                max_output_tokens=640,
             ),
             api_error_cls=genai_errors.APIError,
         )
@@ -533,12 +603,11 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
         ) from exc
 
     try:
-        client = genai.Client(
-            api_key=api_key,
-            http_options=genai_types.HttpOptions(
-                api_version="v1beta",
-                timeout=int(max(settings.gemini_timeout_seconds, 45) * 1000),
-            ),
+        client = _get_gemini_client(
+            api_key,
+            int(min(max(settings.gemini_timeout_seconds, 30.0), 40.0) * 1000),
+            genai,
+            genai_types,
         )
         response = _generate_content_with_retry(
             client,
@@ -726,16 +795,15 @@ def parse_expense_text_with_ai(
             "members": members,
             "expense_text": text.strip(),
         },
-        indent=2,
+        separators=(",", ":"),
     )
 
     try:
-        client = genai.Client(
-            api_key=api_key,
-            http_options=genai_types.HttpOptions(
-                api_version="v1beta",
-                timeout=int(max(settings.gemini_timeout_seconds, 25) * 1000),
-            ),
+        client = _get_gemini_client(
+            api_key,
+            int(min(settings.gemini_timeout_seconds, 18.0) * 1000),
+            genai,
+            genai_types,
         )
         response = _generate_content_with_retry(
             client,
