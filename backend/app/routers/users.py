@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import UPLOADS_DIR, get_settings
 from app.core.deps import get_current_user, require_jwt_user, require_scope
+from app.core.image_validation import detect_image_format
 from app.database import get_db
 from app.models.entities import (
     ApiKey,
@@ -166,13 +167,21 @@ async def upload_avatar(
             detail="Profile image exceeds maximum allowed size of 2 MB.",
         )
 
+    detected = detect_image_format(data)
+    if not detected or detected[0] not in ALLOWED_AVATAR_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File contents are not a valid PNG, JPEG, WebP, or GIF image.",
+        )
+    _detected_mime, safe_ext = detected
+
     # Delete previous uploaded avatar if local
     if user.avatar_url and user.avatar_url.startswith("/uploads/"):
         old_path = UPLOADS_DIR / Path(user.avatar_url).name
         if old_path.exists():
             old_path.unlink(missing_ok=True)
 
-    filename = f"avatar_{user.id}_{secrets.token_hex(8)}{ALLOWED_AVATAR_TYPES[content_type]}"
+    filename = f"avatar_{user.id}_{secrets.token_hex(8)}{safe_ext}"
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     target = UPLOADS_DIR / filename
     target.write_bytes(data)

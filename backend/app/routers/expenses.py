@@ -509,7 +509,18 @@ def update_expense(
     expense = db.query(Expense).filter(Expense.id == expense_id).first()
     if not expense:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found.")
-    group, _membership = require_group_membership(db, expense.group_id, user.id)
+    group, membership = require_group_membership(db, expense.group_id, user.id)
+
+    # Creator, payer, group owner, or admin may edit an expense (matches delete authorization)
+    if (
+        expense.created_by_id != user.id
+        and expense.paid_by_id != user.id
+        and membership.role not in ("owner", "admin")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the expense creator, payer, or a group admin can edit this expense.",
+        )
 
     member_ids = {
         row[0] for row in db.query(GroupMember.user_id).filter(GroupMember.group_id == group.id).all()

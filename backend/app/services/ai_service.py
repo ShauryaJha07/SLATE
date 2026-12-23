@@ -52,6 +52,7 @@ def build_verified_user_context(db: Session, user: User, group_id: int | None = 
     category_totals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     monthly_totals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     largest_expenses: list[dict[str, Any]] = []
+    recurring_bills: list[dict[str, Any]] = []
 
     for group in groups:
         members = db.query(GroupMember).filter(GroupMember.group_id == group.id).all()
@@ -140,6 +141,18 @@ def build_verified_user_context(db: Session, user: User, group_id: int | None = 
                     "split_method": e.split_method,
                 }
             )
+            freq = getattr(e, "recurrence_frequency", None)
+            if freq:
+                next_due = getattr(e, "next_recurrence_date", None)
+                recurring_bills.append(
+                    {
+                        "group": group.name,
+                        "title": e.title,
+                        "amount": format_money(e.amount_minor, e.currency),
+                        "frequency": freq,
+                        "next_due_date": next_due.strftime("%Y-%m-%d") if next_due else None,
+                    }
+                )
 
         pending_settlements = [
             {
@@ -172,15 +185,28 @@ def build_verified_user_context(db: Session, user: User, group_id: int | None = 
 
     largest_expenses.sort(key=lambda item: item["amount_minor"], reverse=True)
 
+    prefs = user.preferences
+    budget_minor = getattr(prefs, "monthly_budget_minor", None) if prefs else None
+    monthly_budget = (
+        {
+            "currency": user.preferred_currency,
+            "limit_formatted": format_money(budget_minor, user.preferred_currency),
+        }
+        if budget_minor and budget_minor > 0
+        else None
+    )
+
     return {
         "as_of_utc": now_utc.isoformat(),
         "current_user": {
             "name": user.full_name,
             "preferred_currency": user.preferred_currency,
             "country": user.country,
+            "monthly_budget": monthly_budget,
         },
         "group_count": len(groups_summary),
         "groups": groups_summary,
+        "recurring_bills": recurring_bills,
         "category_breakdown_by_currency": {
             cur: {cat: from_minor_units(amt, cur) + f" {cur}" for cat, amt in cats.items()}
             for cur, cats in category_totals.items()

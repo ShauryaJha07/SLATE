@@ -139,6 +139,6 @@ def test_receipt_scanner_validation_and_mocked_vision_parse(client: TestClient):
         non_receipt = client.post(
             "/api/ai/scan-receipt",
             headers=user["headers"],
-            files={"file": ("cat.jpg", io.BytesIO(b"fake"), "image/jpeg")},
+            files={"file": ("cat.jpg", io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01fake"), "image/jpeg")},
         )
     assert non_receipt.status_code == 400

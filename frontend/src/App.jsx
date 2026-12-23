@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -8,18 +8,27 @@ import ProtectedRoute from './components/ProtectedRoute';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
-import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
-import JoinGroupPage from './pages/JoinGroupPage';
-import DashboardPage from './pages/DashboardPage';
-import GroupsPage from './pages/GroupsPage';
-import GroupDetailPage from './pages/GroupDetailPage';
-import ExpensesPage from './pages/ExpensesPage';
-import SettlementsPage from './pages/SettlementsPage';
-import AnalyticsPage from './pages/AnalyticsPage';
-import AssistantPage from './pages/AssistantPage';
-import ApiKeysPage from './pages/ApiKeysPage';
-import NotificationsPage from './pages/NotificationsPage';
-import SettingsPage from './pages/SettingsPage';
+
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
+const JoinGroupPage = lazy(() => import('./pages/JoinGroupPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const GroupsPage = lazy(() => import('./pages/GroupsPage'));
+const GroupDetailPage = lazy(() => import('./pages/GroupDetailPage'));
+const ExpensesPage = lazy(() => import('./pages/ExpensesPage'));
+const SettlementsPage = lazy(() => import('./pages/SettlementsPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
+const AssistantPage = lazy(() => import('./pages/AssistantPage'));
+const ApiKeysPage = lazy(() => import('./pages/ApiKeysPage'));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+
+function RouteLoader() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5] dark:bg-[#0E0E10]">
+      <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#111111] border-t-transparent dark:border-[#F4F4F5] dark:border-t-transparent" />
+    </div>
+  );
+}
 
 export default function App() {
   return (
@@ -27,7 +36,8 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <BrowserRouter>
-            <Routes>
+            <Suspense fallback={<RouteLoader />}>
+              <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
@@ -123,7 +133,8 @@ export default function App() {
               />
 
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+              </Routes>
+            </Suspense>
           </BrowserRouter>
         </AuthProvider>
       </ToastProvider>

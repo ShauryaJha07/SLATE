@@ -77,12 +77,25 @@ app.add_middleware(
 )
 
 
+def _get_client_ip(request: Request) -> str:
+    """Resolve client IP cleanly behind reverse proxies (e.g. Render), falling back to socket host."""
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        first_ip = forwarded.split(",", 1)[0].strip()
+        if first_ip:
+            return first_ip
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    return request.client.host if request.client else "unknown"
+
+
 @app.middleware("http")
 async def security_and_rate_limit_middleware(request: Request, call_next):
     # Global lightweight IP rate limiting (skip health/docs)
     path = request.url.path
     if path.startswith("/api/") and not path.startswith("/api/health"):
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _get_client_ip(request)
         allowed, remaining, retry_after = rate_limiter.check(
             f"ip:{client_ip}", settings.rate_limit_requests_per_minute
         )

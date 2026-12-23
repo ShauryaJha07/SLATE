@@ -2,12 +2,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import io
 
 from fastapi.testclient import TestClient
 
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.models.entities import ApiKey, Invitation
-from app.services.ai_service import _format_currency_amount, _safe_int_id
+from app.main import _get_client_ip
+from app.models.entities import ApiKey, Invitation, User
+from app.services.ai_service import (
+    _format_currency_amount,
+    _safe_int_id,
+    build_verified_user_context,
+)
 from tests.conftest import register_and_auth
 
 
@@ -152,3 +158,138 @@ def test_rate_limiter_prunes_idle_buckets():
         assert allowed is True
     # Since window_seconds=0, idle buckets were pruned when exceeding 1024 (leaving only the latest batch)
     assert len(limiter._buckets) < 100
+
+
+def test_update_expense_authorization_matches_delete(client: TestClient):
+    alice = register_and_auth(client, "Auth Alice", "auth_upd_a@slateapp.org")
+    bob = register_and_auth(client, "Auth Bob", "auth_upd_b@slateapp.org")
+    carol = register_and_auth(client, "Auth Carol", "auth_upd_c@slateapp.org")
+
+    grp = client.post(
+        "/api/groups",
+        headers=alice["headers"],
+        json={
+            "name": "Auth Group",
+            "category": "Travel",
+            "default_currency": "USD",
+            "member_emails": ["auth_upd_b@slateapp.org", "auth_upd_c@slateapp.org"],
+        },
+    ).json()
+    gid = grp["id"]
+    for member in (bob, carol):
+        invs = client.get("/api/groups/invitations/mine", headers=member["headers"]).json()["invitations"]
+        client.post(f"/api/groups/invitations/by-id/{invs[0]['id']}/accept", headers=member["headers"])
+
+    exp = client.post(
+        "/api/expenses",
+        headers=bob["headers"],
+        json={
+            "group_id": gid,
+            "title": "Train Ticket",
+            "category": "Transportation",
+            "amount": "50.00",
+            "currency": "USD",
+            "paid_by_id": bob["user"]["id"],
+            "split_method": "equal",
+            "allocations": [{"user_id": alice["user"]["id"]}, {"user_id": bob["user"]["id"]}],
+        },
+    ).json()
+
+    # Carol (non-creator, non-payer, non-admin) cannot edit Bob's expense
+    denied = client.put(
+        f"/api/expenses/{exp['id']}",
+        headers=carol["headers"],
+        json={"title": "Tampered"},
+    )
+    assert denied.status_code == 403
+
+    # Bob (creator & payer) can edit
+    ok = client.put(
+        f"/api/expenses/{exp['id']}",
+        headers=bob["headers"],
+        json={"title": "Express Train Ticket"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["title"] == "Express Train Ticket"
+
+
+def test_avatar_and_receipt_reject_spoofed_magic_bytes(client: TestClient):
+    user = register_and_auth(client, "Magic Bytes", "magicbytes@slateapp.org")
+
+    spoofed_avatar = client.post(
+        "/api/users/me/avatar",
+        headers=user["headers"],
+        files={"file": ("evil.png", io.BytesIO(b"not really a png image file"), "image/png")},
+    )
+    assert spoofed_avatar.status_code == 400
+
+    valid_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"
+    ok_avatar = client.post(
+        "/api/users/me/avatar",
+        headers=user["headers"],
+        files={"file": ("pic.png", io.BytesIO(valid_png), "image/png")},
+    )
+    assert ok_avatar.status_code == 200
+    # Clean up uploaded test file
+    client.delete("/api/users/me/avatar", headers=user["headers"])
+
+    spoofed_receipt = client.post(
+        "/api/ai/scan-receipt",
+        headers=user["headers"],
+        files={"file": ("fake.jpg", io.BytesIO(b"<html>not an image</html>"), "image/jpeg")},
+    )
+    assert spoofed_receipt.status_code == 400
+
+
+def test_ai_context_includes_budget_and_recurring_bills(client: TestClient, test_db):
+    user = register_and_auth(client, "AI Context", "aictx@slateapp.org", currency="INR", country="IN")
+    client.put(
+        "/api/users/me",
+        headers=user["headers"],
+        json={"preferences": {"monthly_budget_minor": 1200000}},
+    )
+    grp = client.post(
+        "/api/groups",
+        headers=user["headers"],
+        json={"name": "Hostel", "category": "Household", "default_currency": "INR"},
+    ).json()
+    future_date = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT12:00:00Z")
+    client.post(
+        "/api/expenses",
+        headers=user["headers"],
+        json={
+            "group_id": grp["id"],
+            "title": "Monthly Rent",
+            "category": "Rent",
+            "amount": "8000.00",
+            "currency": "INR",
+            "paid_by_id": user["user"]["id"],
+            "split_method": "equal",
+            "expense_date": future_date,
+            "recurrence_frequency": "monthly",
+            "allocations": [{"user_id": user["user"]["id"]}],
+        },
+    )
+
+    user_row = test_db.query(User).filter(User.email == "aictx@slateapp.org").first()
+    ctx = build_verified_user_context(test_db, user_row)
+    assert ctx["current_user"]["monthly_budget"] is not None
+    assert ctx["current_user"]["monthly_budget"]["currency"] == "INR"
+    assert "12,000.00" in ctx["current_user"]["monthly_budget"]["limit_formatted"]
+    assert len(ctx["recurring_bills"]) == 1
+    assert ctx["recurring_bills"][0]["title"] == "Monthly Rent"
+    assert ctx["recurring_bills"][0]["frequency"] == "monthly"
+
+
+def test_get_client_ip_prefers_x_forwarded_for():
+    class _FakeClient:
+        host = "10.0.0.1"
+
+    class _FakeReq:
+        def __init__(self, headers):
+            self.headers = headers
+            self.client = _FakeClient()
+
+    assert _get_client_ip(_FakeReq({"x-forwarded-for": "203.0.113.5, 10.0.0.1"})) == "203.0.113.5"
+    assert _get_client_ip(_FakeReq({"x-real-ip": "198.51.100.7"})) == "198.51.100.7"
+    assert _get_client_ip(_FakeReq({})) == "10.0.0.1"

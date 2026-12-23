@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core.deps import get_current_user, require_group_membership, require_scope
+from app.core.image_validation import detect_image_format
 from app.core.rate_limit import rate_limiter
 from app.database import get_db
 from app.models.entities import GroupMember, User
@@ -124,8 +125,16 @@ async def scan_receipt(
             detail="Receipt image is too large (max 6 MB).",
         )
 
+    detected = detect_image_format(image_bytes)
+    if not detected or detected[0] not in ALLOWED_RECEIPT_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File contents are not a valid JPEG, PNG, WebP, or HEIC receipt image.",
+        )
+    verified_mime = detected[0]
+
     try:
-        return scan_receipt_with_ai(image_bytes, mime)
+        return scan_receipt_with_ai(image_bytes, verified_mime)
     except AiServiceError as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
