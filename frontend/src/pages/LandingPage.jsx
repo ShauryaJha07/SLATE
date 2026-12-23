@@ -48,7 +48,7 @@ const FEATURES = [
   {
     icon: KeyRound,
     title: 'REST API & scoped keys',
-    desc: '46 documented OpenAPI endpoints with hashed, revocable X-API-Key access for external integrations.',
+    desc: '48 documented OpenAPI endpoints with hashed, revocable X-API-Key access for external integrations.',
   },
   {
     icon: Lock,
@@ -302,7 +302,7 @@ export default function LandingPage() {
               <span className="h-1 w-1 rounded-full bg-neutral-300 dark:bg-neutral-700" />
               <span>INR default · 40+ currencies</span>
               <span className="h-1 w-1 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-              <span>46 REST API endpoints</span>
+              <span>48 REST API endpoints</span>
             </div>
           </div>
 
