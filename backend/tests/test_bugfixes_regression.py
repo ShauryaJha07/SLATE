@@ -11,7 +11,9 @@ from app.main import _get_client_ip
 from app.models.entities import ApiKey, Invitation, User
 from app.services.ai_service import (
     _format_currency_amount,
+    _generate_content_with_retry,
     _safe_int_id,
+    _translate_gemini_error,
     build_verified_user_context,
 )
 from tests.conftest import register_and_auth
@@ -293,3 +295,64 @@ def test_get_client_ip_prefers_x_forwarded_for():
     assert _get_client_ip(_FakeReq({"x-forwarded-for": "203.0.113.5, 10.0.0.1"})) == "203.0.113.5"
     assert _get_client_ip(_FakeReq({"x-real-ip": "198.51.100.7"})) == "198.51.100.7"
     assert _get_client_ip(_FakeReq({})) == "10.0.0.1"
+
+
+def test_gemini_retry_on_transient_503_and_error_translation():
+    from unittest.mock import patch
+
+    class _FakeApiErr(Exception):
+        def __init__(self, code: int):
+            super().__init__(f"HTTP {code}")
+            self.code = code
+
+    attempts = {"count": 0}
+
+    class _FakeModels:
+        def generate_content(self, **_kwargs):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise _FakeApiErr(503)
+            return "ok-after-retry"
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    with patch("app.services.ai_service.time.sleep"):
+        res = _generate_content_with_retry(
+            _FakeClient(),
+            model="gemini-3.5-flash-lite",
+            contents="hi",
+            config=None,
+            api_error_cls=_FakeApiErr,
+        )
+    assert res == "ok-after-retry"
+    assert attempts["count"] == 2
+
+    # Non-transient 403 must NOT retry
+    bad_attempts = {"count": 0}
+
+    class _BadModels:
+        def generate_content(self, **_kwargs):
+            bad_attempts["count"] += 1
+            raise _FakeApiErr(403)
+
+    class _BadClient:
+        models = _BadModels()
+
+    raised = False
+    try:
+        with patch("app.services.ai_service.time.sleep"):
+            _generate_content_with_retry(
+                _BadClient(),
+                model="gemini-3.5-flash-lite",
+                contents="hi",
+                config=None,
+                api_error_cls=_FakeApiErr,
+            )
+    except _FakeApiErr:
+        raised = True
+    assert raised is True and bad_attempts["count"] == 1
+
+    err_503 = _translate_gemini_error(_FakeApiErr(503), "gemini-3.5-flash-lite")
+    assert err_503.status_code == 503
+    assert "busy" in str(err_503).lower()

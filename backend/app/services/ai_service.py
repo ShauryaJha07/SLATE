@@ -9,6 +9,7 @@ Security & Accuracy Guarantees:
 from __future__ import annotations
 
 import json
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
@@ -34,6 +35,75 @@ class AiServiceError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.context_summary = context_summary
+
+
+_TRANSIENT_GEMINI_CODES = {500, 502, 503, 504}
+
+
+def _generate_content_with_retry(
+    client: Any,
+    *,
+    model: str,
+    contents: Any,
+    config: Any,
+    api_error_cls: type[Exception],
+    max_retries: int = 2,
+) -> Any:
+    """Call Gemini generate_content with short backoff retries on transient 5xx spikes."""
+    delay = 0.8
+    for attempt in range(max_retries + 1):
+        try:
+            return client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except api_error_cls as exc:
+            code = getattr(exc, "code", None)
+            if code in _TRANSIENT_GEMINI_CODES and attempt < max_retries:
+                time.sleep(delay)
+                delay *= 2
+                continue
+            raise
+
+
+def _translate_gemini_error(
+    exc: Exception,
+    model: str,
+    *,
+    context_summary: dict | None = None,
+) -> AiServiceError:
+    """Map Gemini API errors to clear, consistent HTTP errors."""
+    code = getattr(exc, "code", 502) or 502
+    if code == 429:
+        return AiServiceError(
+            "Gemini API rate limit reached. Please wait a moment and try again.",
+            status_code=429,
+            context_summary=context_summary,
+        )
+    if code in (401, 403):
+        return AiServiceError(
+            "Gemini API rejected the configured backend API key. Verify GEMINI_API_KEY in backend/.env.",
+            status_code=502,
+            context_summary=context_summary,
+        )
+    if code == 404:
+        return AiServiceError(
+            f"Configured Gemini model '{model}' is unavailable for this key. Update GEMINI_MODEL in backend/.env.",
+            status_code=502,
+            context_summary=context_summary,
+        )
+    if code == 503:
+        return AiServiceError(
+            "Google Gemini is temporarily busy due to high demand. Please retry in a few seconds.",
+            status_code=503,
+            context_summary=context_summary,
+        )
+    return AiServiceError(
+        f"Gemini API returned error HTTP {code}. Please try again.",
+        status_code=502,
+        context_summary=context_summary,
+    )
 
 
 def build_verified_user_context(db: Session, user: User, group_id: int | None = None) -> dict[str, Any]:
@@ -320,7 +390,8 @@ def ask_slate_ai(
                 timeout=int(settings.gemini_timeout_seconds * 1000),
             ),
         )
-        response = client.models.generate_content(
+        response = _generate_content_with_retry(
+            client,
             model=model,
             contents=contents,
             config=genai_types.GenerateContentConfig(
@@ -328,35 +399,13 @@ def ask_slate_ai(
                 temperature=0.25,
                 max_output_tokens=1024,
             ),
+            api_error_cls=genai_errors.APIError,
         )
         answer = (response.text or "").strip()
         if not answer:
             raise ValueError("Empty text response from Gemini")
     except genai_errors.APIError as exc:
-        code = getattr(exc, "code", 502) or 502
-        if code == 429:
-            raise AiServiceError(
-                "Gemini API rate limit reached. Please wait a moment and try again.",
-                status_code=429,
-                context_summary=context,
-            ) from exc
-        if code in (401, 403):
-            raise AiServiceError(
-                "Gemini API rejected the configured backend API key. Verify GEMINI_API_KEY in backend/.env.",
-                status_code=502,
-                context_summary=context,
-            ) from exc
-        if code == 404:
-            raise AiServiceError(
-                f"Configured Gemini model '{model}' is unavailable for this key. Update GEMINI_MODEL in backend/.env.",
-                status_code=502,
-                context_summary=context,
-            ) from exc
-        raise AiServiceError(
-            f"Gemini API returned error HTTP {code}. Please try again.",
-            status_code=502,
-            context_summary=context,
-        ) from exc
+        raise _translate_gemini_error(exc, model, context_summary=context) from exc
     except AiServiceError:
         raise
     except TimeoutError as exc:
@@ -491,7 +540,8 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
                 timeout=int(max(settings.gemini_timeout_seconds, 45) * 1000),
             ),
         )
-        response = client.models.generate_content(
+        response = _generate_content_with_retry(
+            client,
             model=model,
             contents=[
                 genai_types.Content(
@@ -510,32 +560,14 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
                 max_output_tokens=2048,
                 response_mime_type="application/json",
             ),
+            api_error_cls=genai_errors.APIError,
         )
         raw_text = (response.text or "").strip()
         if not raw_text:
             raise ValueError("Empty response from Gemini Vision")
         parsed = json.loads(_strip_json_fences(raw_text))
     except genai_errors.APIError as exc:
-        code = getattr(exc, "code", 502) or 502
-        if code == 429:
-            raise AiServiceError(
-                "Gemini API rate limit reached. Please wait a moment and try again.",
-                status_code=429,
-            ) from exc
-        if code in (401, 403):
-            raise AiServiceError(
-                "Gemini API rejected the configured backend API key.",
-                status_code=502,
-            ) from exc
-        if code == 404:
-            raise AiServiceError(
-                f"Configured Gemini model '{model}' is unavailable for this key. Update GEMINI_MODEL in backend/.env.",
-                status_code=502,
-            ) from exc
-        raise AiServiceError(
-            f"Gemini Vision API returned HTTP {code}. Please try again.",
-            status_code=502,
-        ) from exc
+        raise _translate_gemini_error(exc, model) from exc
     except json.JSONDecodeError as exc:
         raise AiServiceError(
             "Could not parse structured receipt details. Try a clearer, well-lit photo.",
@@ -705,7 +737,8 @@ def parse_expense_text_with_ai(
                 timeout=int(max(settings.gemini_timeout_seconds, 25) * 1000),
             ),
         )
-        response = client.models.generate_content(
+        response = _generate_content_with_retry(
+            client,
             model=model,
             contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=prompt)])],
             config=genai_types.GenerateContentConfig(
@@ -714,16 +747,14 @@ def parse_expense_text_with_ai(
                 max_output_tokens=512,
                 response_mime_type="application/json",
             ),
+            api_error_cls=genai_errors.APIError,
         )
         raw_text = (response.text or "").strip()
         if not raw_text:
             raise ValueError("Empty response")
         parsed = json.loads(_strip_json_fences(raw_text))
     except genai_errors.APIError as exc:
-        code = getattr(exc, "code", 502) or 502
-        if code == 429:
-            raise AiServiceError("Gemini rate limit reached. Please try again shortly.", status_code=429) from exc
-        raise AiServiceError(f"Gemini API returned HTTP {code}.", status_code=502) from exc
+        raise _translate_gemini_error(exc, model) from exc
     except json.JSONDecodeError as exc:
         raise AiServiceError("Could not understand that expense line. Try including title and amount.", status_code=400) from exc
     except AiServiceError:

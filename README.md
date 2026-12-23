@@ -136,7 +136,7 @@ From the project root (`E:\SLATE`):
 python -m pytest backend/tests -v
 ```
 
-Tests verify (**44 passing tests** across `test_financial_engine.py`, `test_api_integration.py`, `test_edge_cases.py`, `test_google_auth_and_export.py`, `test_usernames.py`, `test_upi_and_receipt_scanner.py`, `test_budget_recurring_magic_add.py`, and `test_bugfixes_regression.py`):
+Tests verify (**45 passing tests** across `test_financial_engine.py`, `test_api_integration.py`, `test_edge_cases.py`, `test_google_auth_and_export.py`, `test_usernames.py`, `test_upi_and_receipt_scanner.py`, `test_budget_recurring_magic_add.py`, and `test_bugfixes_regression.py`):
 - Exact minor-unit precision (`USD`, `JPY`, `KWD`, `0.10 + 0.20 == 0.30`) and odd rounding (`$1/7`, `$0.01/3`, `JPY 1000/3`, `KWD 1.000/3`).
 - All 5 splitting methods (equal rounding, percentage 100% validation, exact matching, proportional shares, custom labels) and `/api/expenses/preview-split`.
 - Balance ledger zero-sum invariant & debt simplification (including the cyclic `A->B $30, B->C $20, C->A $10` scenario).
@@ -234,7 +234,7 @@ Within each independent currency ledger:
 ## Academic Project Documentation (`BTIN135` — CIA-2/3)
 
 - **Progress Tracker & Bug/Review Log:** [docs/PROGRESS_TRACKER.md](docs/PROGRESS_TRACKER.md)
-- **Final Test & QA Report:** [docs/FINAL_TEST_REPORT.md](docs/FINAL_TEST_REPORT.md) *(44/44 automated pytest tests; live probes verified)*
+- **Final Test & QA Report:** [docs/FINAL_TEST_REPORT.md](docs/FINAL_TEST_REPORT.md) *(45/45 automated pytest tests; live probes verified)*
 - **Database Inspection & Google Sign-In Setup:** [docs/DATABASE_AND_GOOGLE_LOGIN.md](docs/DATABASE_AND_GOOGLE_LOGIN.md) *(includes read-only Supabase views in [backend/docs/supabase_views.sql](backend/docs/supabase_views.sql))*
 - **One-Page Handwritten Report Outline:** [docs/ONE_PAGE_REPORT_OUTLINE.md](docs/ONE_PAGE_REPORT_OUTLINE.md) *(reference outline to write the handwritten report manually)*
 - **Faculty Demo Guide, Peer Review & Final Checklist:** [docs/PEER_REVIEW_AND_DEMO.md](docs/PEER_REVIEW_AND_DEMO.md)
