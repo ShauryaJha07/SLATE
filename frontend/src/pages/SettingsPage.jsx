@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { COMMON_TIMEZONES, COUNTRIES, CURRENCIES } from '../lib/constants';
-import { formatDate, getInitials } from '../lib/format';
+import { formatDate, getCurrencyMinorUnits, getInitials } from '../lib/format';
 
 export default function SettingsPage() {
   const { user, setUser, applyAuthUpdate } = useAuth();
@@ -20,11 +20,12 @@ export default function SettingsPage() {
   const [upiId, setUpiId] = useState(user?.upi_id || '');
   const [country, setCountry] = useState(user?.country || 'IN');
   const [currency, setCurrency] = useState(user?.preferred_currency || 'INR');
-  const [monthlyBudget, setMonthlyBudget] = useState(
-    user?.preferences?.monthly_budget_minor
-      ? String(user.preferences.monthly_budget_minor / 100)
-      : ''
-  );
+  const [monthlyBudget, setMonthlyBudget] = useState(() => {
+    const raw = user?.preferences?.monthly_budget_minor;
+    if (!raw) return '';
+    const mu = getCurrencyMinorUnits(user?.preferred_currency || 'INR');
+    return String(raw / 10 ** mu);
+  });
   const [timezone, setTimezone] = useState(user?.preferences?.timezone || 'UTC');
   const [language, setLanguage] = useState(user?.preferences?.language || 'en');
   const [notifyInvitations, setNotifyInvitations] = useState(
@@ -77,7 +78,7 @@ export default function SettingsPage() {
           notify_settlements: notifySettlements,
           monthly_budget_minor:
             monthlyBudget.trim() && Number(monthlyBudget) > 0
-              ? Math.round(Number(monthlyBudget) * 100)
+              ? Math.round(Number(monthlyBudget) * 10 ** getCurrencyMinorUnits(currency))
               : 0,
         },
       });
@@ -291,7 +292,7 @@ export default function SettingsPage() {
               <input
                 type="number"
                 min="0"
-                step="100"
+                step="any"
                 className="slate-input tabular-nums"
                 value={monthlyBudget}
                 onChange={(e) => setMonthlyBudget(e.target.value)}

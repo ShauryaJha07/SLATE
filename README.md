@@ -136,7 +136,7 @@ From the project root (`E:\SLATE`):
 python -m pytest backend/tests -v
 ```
 
-Tests verify (**20 passing tests** across `test_financial_engine.py`, `test_api_integration.py`, and `test_edge_cases.py`):
+Tests verify (**40 passing tests** across `test_financial_engine.py`, `test_api_integration.py`, `test_edge_cases.py`, `test_google_auth_and_export.py`, `test_usernames.py`, `test_upi_and_receipt_scanner.py`, `test_budget_recurring_magic_add.py`, and `test_bugfixes_regression.py`):
 - Exact minor-unit precision (`USD`, `JPY`, `KWD`, `0.10 + 0.20 == 0.30`) and odd rounding (`$1/7`, `$0.01/3`, `JPY 1000/3`, `KWD 1.000/3`).
 - All 5 splitting methods (equal rounding, percentage 100% validation, exact matching, proportional shares, custom labels) and `/api/expenses/preview-split`.
 - Balance ledger zero-sum invariant & debt simplification (including the cyclic `A->B $30, B->C $20, C->A $10` scenario).
@@ -146,6 +146,7 @@ Tests verify (**20 passing tests** across `test_financial_engine.py`, `test_api_
 - Multi-currency separation & FX API outage fallback (never invents exchange rates).
 - External API key authentication, scopes, secret masking, revocation, and sliding-window rate limiting.
 - SLATE AI privacy isolation (never leaks other users' groups), mocked Gemini response flow, and graceful `503` handling when unconfigured.
+- Expired API key status handling, AI currency minor-unit precision & bool ID rejection, incompatible split-method change guards, dashboard recurring bill materialization, expired invitation signup notification skipping, and rate-limiter idle bucket pruning.
 - Relative SQLite URL normalization ensuring a single authoritative DB under `backend/data/slate.db`.
 
 ---
@@ -233,7 +234,7 @@ Within each independent currency ledger:
 ## Academic Project Documentation (`BTIN135` — CIA-2/3)
 
 - **Progress Tracker & Bug/Review Log:** [docs/PROGRESS_TRACKER.md](docs/PROGRESS_TRACKER.md)
-- **Final Test & QA Report:** [docs/FINAL_TEST_REPORT.md](docs/FINAL_TEST_REPORT.md) *(29/29 pytest + 27/27 live probes passed)*
+- **Final Test & QA Report:** [docs/FINAL_TEST_REPORT.md](docs/FINAL_TEST_REPORT.md) *(40/40 automated pytest tests; live probes verified)*
 - **Database Inspection & Google Sign-In Setup:** [docs/DATABASE_AND_GOOGLE_LOGIN.md](docs/DATABASE_AND_GOOGLE_LOGIN.md) *(includes read-only Supabase views in [backend/docs/supabase_views.sql](backend/docs/supabase_views.sql))*
 - **One-Page Handwritten Report Outline:** [docs/ONE_PAGE_REPORT_OUTLINE.md](docs/ONE_PAGE_REPORT_OUTLINE.md) *(reference outline to write the handwritten report manually)*
 - **Faculty Demo Guide, Peer Review & Final Checklist:** [docs/PEER_REVIEW_AND_DEMO.md](docs/PEER_REVIEW_AND_DEMO.md)

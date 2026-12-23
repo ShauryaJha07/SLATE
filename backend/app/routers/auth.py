@@ -1,6 +1,7 @@
 """Authentication endpoints: register, login, logout, password change."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -63,12 +64,18 @@ def serialize_user(user: User) -> UserOut:
 
 
 def _notify_pending_email_invitations(db: Session, user: User) -> None:
+    now = datetime.now(timezone.utc)
     pending_invites = (
         db.query(Invitation)
         .filter(Invitation.invited_email == user.email.lower(), Invitation.status == "pending")
         .all()
     )
     for inv in pending_invites:
+        exp = inv.expires_at
+        if exp is not None and exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp is not None and exp <= now:
+            continue
         db.add(
             Notification(
                 user_id=user.id,
@@ -149,24 +156,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     )
     db.add(prefs)
 
-    # Notify user if there are pending invitations addressed to their email
-    pending_invites = (
-        db.query(Invitation)
-        .filter(Invitation.invited_email == email_norm, Invitation.status == "pending")
-        .all()
-    )
-    for inv in pending_invites:
-        db.add(
-            Notification(
-                user_id=user.id,
-                group_id=inv.group_id,
-                type="invitation",
-                title="Pending group invitation",
-                message="You have an invitation waiting to join a group on SLATE. Open Groups to accept or decline.",
-                link="/groups",
-                is_read=False,
-            )
-        )
+    # Notify user if there are pending, non-expired invitations addressed to their email
+    _notify_pending_email_invitations(db, user)
 
     db.commit()
     db.refresh(user)

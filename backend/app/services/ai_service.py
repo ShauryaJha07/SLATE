@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -406,6 +407,32 @@ def _strip_json_fences(raw: str) -> str:
     return text
 
 
+def _format_currency_amount(raw_value: Any, currency: str) -> str:
+    """Format an AI-parsed numeric amount to the currency's exact minor-unit decimal places."""
+    from app.services.money import get_currency_info
+
+    minor_units = get_currency_info(currency).minor_units
+    try:
+        dec = Decimal(str(raw_value if raw_value is not None else "0").strip())
+        if not dec.is_finite():
+            dec = Decimal("0")
+    except (InvalidOperation, ValueError):
+        dec = Decimal("0")
+    quantizer = Decimal("1") if minor_units == 0 else Decimal("1." + "0" * minor_units)
+    return format(dec.quantize(quantizer, rounding=ROUND_HALF_EVEN), "f")
+
+
+def _safe_int_id(value: Any) -> int | None:
+    """Convert a JSON numeric ID to int while rejecting booleans."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
 def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
     """Extract merchant, date, total, tax/tip, and line items from a receipt photo via Gemini Vision."""
     from app.services.money import SUPPORTED_CURRENCIES
@@ -474,6 +501,11 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
                 "Gemini API rejected the configured backend API key.",
                 status_code=502,
             ) from exc
+        if code == 404:
+            raise AiServiceError(
+                f"Configured Gemini model '{model}' is unavailable for this key. Update GEMINI_MODEL in backend/.env.",
+                status_code=502,
+            ) from exc
         raise AiServiceError(
             f"Gemini Vision API returned HTTP {code}. Please try again.",
             status_code=502,
@@ -508,6 +540,9 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
     raw_cat = str(parsed.get("category") or "Other").strip()
     category = raw_cat if raw_cat in RECEIPT_SCAN_CATEGORIES else "Other"
 
+    from app.services.money import get_currency_info
+
+    minor_units = get_currency_info(currency).minor_units
     items_out: list[dict[str, Any]] = []
     for idx, item in enumerate(parsed.get("items") or []):
         if not isinstance(item, dict):
@@ -527,7 +562,7 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
                     "id": f"item_{idx + 1}",
                     "name": name,
                     "quantity": qty,
-                    "amount": round(amt, 2),
+                    "amount": round(amt, minor_units),
                 }
             )
 
@@ -564,8 +599,8 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
         "date": clean_date,
         "currency": currency,
         "category": category,
-        "total": f"{round(total, 2):.2f}" if total > 0 else "",
-        "tax_or_tip": f"{round(tax_or_tip, 2):.2f}",
+        "total": _format_currency_amount(total, currency) if total > 0 else "",
+        "tax_or_tip": _format_currency_amount(tax_or_tip, currency),
         "items": items_out,
         "confidence": confidence,
         "notes": str(parsed.get("notes") or "").strip()[:300] or None,
@@ -683,11 +718,15 @@ def parse_expense_text_with_ai(
     raw_cat = str(parsed.get("category") or "Other").strip()
     category = raw_cat if raw_cat in RECEIPT_SCAN_CATEGORIES else "Other"
 
-    paid_by = parsed.get("paid_by_id")
-    paid_by_id = int(paid_by) if isinstance(paid_by, (int, float)) and int(paid_by) in valid_ids else current_user_id
+    paid_by_raw = _safe_int_id(parsed.get("paid_by_id"))
+    paid_by_id = paid_by_raw if paid_by_raw in valid_ids else current_user_id
 
     raw_parts = parsed.get("participant_ids") or []
-    part_ids = [int(p) for p in raw_parts if isinstance(p, (int, float)) and int(p) in valid_ids]
+    part_ids: list[int] = []
+    for p in raw_parts:
+        pid = _safe_int_id(p)
+        if pid is not None and pid in valid_ids and pid not in part_ids:
+            part_ids.append(pid)
     if not part_ids:
         part_ids = sorted(valid_ids)
 
@@ -703,7 +742,7 @@ def parse_expense_text_with_ai(
 
     return {
         "title": title,
-        "amount": f"{round(amt, 2):.2f}",
+        "amount": _format_currency_amount(amt, currency),
         "currency": currency,
         "category": category,
         "date": clean_date,

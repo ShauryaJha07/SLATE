@@ -16,6 +16,11 @@ router = APIRouter(prefix="/api/api-keys", tags=["API Keys"])
 
 
 def _serialize_key(k: ApiKey) -> dict:
+    now = datetime.now(timezone.utc)
+    expires_at = k.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    is_expired = expires_at is not None and expires_at <= now
     return {
         "id": k.id,
         "name": k.name,
@@ -25,7 +30,8 @@ def _serialize_key(k: ApiKey) -> dict:
         "last_used_at": k.last_used_at,
         "expires_at": k.expires_at,
         "revoked_at": k.revoked_at,
-        "is_active": k.revoked_at is None,
+        "is_expired": is_expired,
+        "is_active": k.revoked_at is None and not is_expired,
         "created_at": k.created_at,
     }
 

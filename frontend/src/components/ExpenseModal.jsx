@@ -271,6 +271,13 @@ export default function ExpenseModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialExpense?.id, defaultGroupId, user?.id]);
 
+  // If groups load asynchronously after modal opens in create mode, initialize the first group
+  useEffect(() => {
+    if (!open || isEdit || groupId || groups.length === 0) return;
+    handleGroupChange(String(defaultGroupId || groups[0].id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isEdit, groupId, groups, defaultGroupId]);
+
   // Reset allocations when user changes the selected group during creation
   const handleGroupChange = (newGid) => {
     setGroupId(newGid);
@@ -376,7 +383,7 @@ export default function ExpenseModal({
     const timer = setTimeout(() => {
       api
         .previewSplit({
-          amount: amount.trim(),
+          amount: String(amount).trim(),
           currency,
           split_method: splitMethod,
           allocations: allocs,

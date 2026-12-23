@@ -222,7 +222,9 @@ print(resp.json()["groups"])`,
                         )}
                       </td>
                       <td className="px-4 py-3.5">
-                        <StatusBadge status={k.is_active ? 'active' : 'revoked'} />
+                        <StatusBadge
+                          status={k.is_active ? 'active' : k.is_expired ? 'expired' : 'revoked'}
+                        />
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         {k.is_active && (

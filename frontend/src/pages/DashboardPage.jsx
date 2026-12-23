@@ -28,7 +28,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { CHART_COLORS } from '../lib/constants';
-import { formatCurrency, formatDate, formatRelativeTime, getInitials } from '../lib/format';
+import { formatCurrency, formatDate, formatRelativeTime, getCurrencyMinorUnits, getInitials } from '../lib/format';
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -222,10 +222,11 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Optional Personal Monthly Budget bar */}
-            {user?.preferences?.monthly_budget_minor > 0 && (() => {
+            {/* Optional Personal Monthly Budget bar (shown in user's preferred currency ledger) */}
+            {user?.preferences?.monthly_budget_minor > 0 &&
+              activeCur === (user?.preferred_currency || 'INR') && (() => {
               const budgetMinor = user.preferences.monthly_budget_minor;
-              const budgetMajor = budgetMinor / 100;
+              const budgetMajor = budgetMinor / 10 ** getCurrencyMinorUnits(activeCur);
               const nowMonth = new Date().toISOString().slice(0, 7);
               const thisMonthEntry = (summary?.monthly_summary || []).find(
                 (m) => m.month === nowMonth

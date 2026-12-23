@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.deps import get_current_user, require_scope
 from app.database import get_db
 from app.models.entities import ActivityLog, Expense, Group, GroupMember, Settlement, User
+from app.routers.expenses import _process_due_recurring_for_groups
 from app.services.balance_engine import LedgerExpense, LedgerSettlement, compute_currency_balances
 from app.services.money import from_minor_units, get_currency_info
 
@@ -60,6 +61,8 @@ def dashboard_summary(
             "recent_expenses": [],
             "recent_activity": [],
         }
+
+    _process_due_recurring_for_groups(db, group_ids)
 
     all_expenses = (
         db.query(Expense)

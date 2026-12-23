@@ -36,7 +36,7 @@ export default function UpiPaymentModal({
       cu: 'INR',
       tn: `${groupName} via Slate`.slice(0, 60),
     });
-    return `upi://pay?${params.toString()}`;
+    return `upi://pay?${params.toString().replace(/\+/g, '%20')}`;
   }, [isValidUpi, cleanUpi, payeeName, amount, groupName]);
 
   const copyText = async (value, field) => {

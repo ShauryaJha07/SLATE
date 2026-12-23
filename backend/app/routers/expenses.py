@@ -570,11 +570,17 @@ def update_expense(
             alloc_inputs = [
                 AllocationInput(user_id=a.user_id, value=a.value, label=a.label) for a in payload.allocations
             ]
-        elif method != "equal" and expense.split_method == "equal":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Provide explicit allocations when changing split method from 'equal' to '{method}'.",
-            )
+        elif method != "equal" and method != expense.split_method:
+            compatible_pair = {method, expense.split_method} == {"exact", "custom"}
+            if not compatible_pair:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Provide explicit allocations when changing split method from '{expense.split_method}' to '{method}'.",
+                )
+            alloc_inputs = [
+                AllocationInput(user_id=a.user_id, value=a.input_value, label=a.label)
+                for a in expense.allocations
+            ]
         else:
             alloc_inputs = [
                 AllocationInput(user_id=a.user_id, value=a.input_value if method != "equal" else None, label=a.label)

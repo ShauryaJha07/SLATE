@@ -21,7 +21,10 @@ class SlidingWindowRateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
-            bucket = self._buckets[key]
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                bucket = deque()
+                self._buckets[key] = bucket
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()
             if len(bucket) >= limit:
@@ -29,6 +32,13 @@ class SlidingWindowRateLimiter:
                 return False, 0, retry_after
             bucket.append(now)
             remaining = max(0, limit - len(bucket))
+            # Periodically prune completely idle buckets to bound memory usage
+            if len(self._buckets) > 1024:
+                stale_keys = [
+                    k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff
+                ]
+                for stale_key in stale_keys:
+                    del self._buckets[stale_key]
             return True, remaining, 0
 
     def reset(self) -> None:

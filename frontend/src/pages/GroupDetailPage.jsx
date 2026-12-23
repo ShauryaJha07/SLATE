@@ -176,9 +176,13 @@ export default function GroupDetailPage() {
 
   const copyInvite = async () => {
     if (!latestInviteUrl) return;
-    await navigator.clipboard.writeText(latestInviteUrl);
-    setCopiedInvite(true);
-    setTimeout(() => setCopiedInvite(false), 2000);
+    try {
+      await navigator.clipboard.writeText(latestInviteUrl);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2000);
+    } catch {
+      toast.error('Could not copy link. Please copy it manually.');
+    }
   };
 
   const handleRevokeInvite = async (invitationId) => {
