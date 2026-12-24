@@ -172,6 +172,11 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     email_norm = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email_norm).first()
     if not user or not verify_password(payload.password, user.password_hash):
+        if user and getattr(user, "auth_provider", "email") == "google":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This account signs in with Google. Please click 'Continue with Google' instead.",
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
@@ -232,24 +237,26 @@ def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db))
             ),
         )
 
-    if not payload.credential and not payload.access_token:
+    credential = (payload.credential or "").strip()
+    access_token = (payload.access_token or "").strip()
+    if not credential and not access_token:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Provide either a Google credential ID token or OAuth2 access_token.",
         )
 
     try:
-        if payload.credential:
+        if credential:
             from google.auth.transport import requests as google_requests
             from google.oauth2 import id_token as google_id_token
 
             idinfo = google_id_token.verify_oauth2_token(
-                payload.credential.strip(),
+                credential,
                 google_requests.Request(),
                 client_id,
             )
         else:
-            idinfo = _verify_google_access_token(payload.access_token.strip(), client_id)
+            idinfo = _verify_google_access_token(access_token, client_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

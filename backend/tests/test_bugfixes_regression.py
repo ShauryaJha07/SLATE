@@ -356,3 +356,68 @@ def test_gemini_retry_on_transient_503_and_error_translation():
     err_503 = _translate_gemini_error(_FakeApiErr(503), "gemini-3.5-flash-lite")
     assert err_503.status_code == 503
     assert "busy" in str(err_503).lower()
+
+
+def test_health_alias_route_returns_ok(client: TestClient):
+    r1 = client.get("/health")
+    r2 = client.get("/api/health")
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r1.json() == r2.json()
+    assert r1.json()["status"] == "ok"
+
+
+def test_google_only_account_password_login_hint_and_whitespace_token(client: TestClient):
+    from unittest.mock import patch
+
+    fake_idinfo = {
+        "iss": "https://accounts.google.com",
+        "sub": "google-hint-sub-123",
+        "email": "google_hint@slateapp.org",
+        "email_verified": True,
+        "name": "Google Hint User",
+        "picture": None,
+    }
+    with patch("app.routers.auth.get_settings") as mock_settings, patch(
+        "google.oauth2.id_token.verify_oauth2_token", return_value=fake_idinfo
+    ):
+        mock_settings.return_value.google_client_id = "12345-test.apps.googleusercontent.com"
+        ok = client.post("/api/auth/google", json={"credential": "valid.mock.token"})
+    assert ok.status_code == 200
+
+    pw_attempt = client.post(
+        "/api/auth/login",
+        json={"email": "google_hint@slateapp.org", "password": "SomePassword123!"},
+    )
+    assert pw_attempt.status_code == 401
+    assert "google" in pw_attempt.json()["detail"].lower()
+
+    with patch("app.routers.auth.get_settings") as mock_settings:
+        mock_settings.return_value.google_client_id = "12345-test.apps.googleusercontent.com"
+        blank = client.post("/api/auth/google", json={"credential": "   ", "access_token": "  "})
+    assert blank.status_code == 400
+
+
+def test_magic_add_timeout_returns_504():
+    from unittest.mock import MagicMock, patch
+    from app.services.ai_service import AiServiceError, parse_expense_text_with_ai
+
+    fake_settings = MagicMock()
+    fake_settings.resolved_gemini_api_key.return_value = "fake-key"
+    fake_settings.gemini_model = "gemini-3.5-flash-lite"
+    fake_settings.gemini_timeout_seconds = 10.0
+
+    with patch("app.services.ai_service.get_settings", return_value=fake_settings), patch(
+        "app.services.ai_service._get_gemini_client"
+    ) as mock_client:
+        mock_client.return_value.models.generate_content.side_effect = TimeoutError("timed out")
+        try:
+            parse_expense_text_with_ai(
+                "Dinner 500 split with Bob",
+                current_user_id=1,
+                default_currency="INR",
+                members=[{"id": 1, "name": "Alice"}, {"id": 2, "name": "Bob"}],
+            )
+            assert False, "Expected AiServiceError"
+        except AiServiceError as exc:
+            assert exc.status_code == 504

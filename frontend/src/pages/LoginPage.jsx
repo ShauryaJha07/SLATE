@@ -33,11 +33,13 @@ export default function LoginPage() {
         return 'UTC';
       }
     })();
+    const { redirectTo: oauthRedirectTo, ...googlePayload } = result;
+    const target = oauthRedirectTo || redirectTo;
     setLoading(true);
-    loginWithGoogle({ ...result, timezone: result.timezone || tz })
+    loginWithGoogle({ ...googlePayload, timezone: googlePayload.timezone || tz })
       .then(() => {
         toast.success('Signed in with Google.');
-        navigate(redirectTo, { replace: true });
+        navigate(target, { replace: true });
       })
       .catch((err) => setError(err.message || 'Google sign-in failed.'))
       .finally(() => setLoading(false));
@@ -130,6 +132,7 @@ export default function LoginPage() {
           <div className="mt-5">
             <GoogleSignInButton
               label="Continue with Google"
+              redirectTo={redirectTo}
               onError={(msg) => setError(msg)}
             />
           </div>

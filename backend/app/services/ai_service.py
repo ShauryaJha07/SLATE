@@ -467,7 +467,7 @@ def ask_slate_ai(
             config=genai_types.GenerateContentConfig(
                 system_instruction=SYSTEM_INSTRUCTION,
                 temperature=0.25,
-                max_output_tokens=640,
+                max_output_tokens=1024,
             ),
             api_error_cls=genai_errors.APIError,
         )
@@ -827,6 +827,11 @@ def parse_expense_text_with_ai(
         raise AiServiceError("Could not understand that expense line. Try including title and amount.", status_code=400) from exc
     except AiServiceError:
         raise
+    except TimeoutError as exc:
+        raise AiServiceError(
+            "Magic Add timed out waiting for the Gemini API. Please try again shortly.",
+            status_code=504,
+        ) from exc
     except Exception as exc:
         raise AiServiceError(f"Magic Add failed ({exc.__class__.__name__}).", status_code=502) from exc
 

@@ -3,7 +3,15 @@ import { api } from '../lib/api';
 
 const OAUTH_STATE_KEY = 'slate_google_oauth_state';
 const OAUTH_PREFS_KEY = 'slate_google_oauth_prefs';
+const OAUTH_REDIRECT_KEY = 'slate_google_oauth_redirect';
 const CACHED_CLIENT_ID_KEY = 'slate_google_client_id';
+
+function safeRelativePath(path) {
+  if (typeof path !== 'string') return '';
+  const trimmed = path.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '';
+  return trimmed;
+}
 
 function readCachedClientId() {
   try {
@@ -61,8 +69,10 @@ export function consumeGoogleRedirectHash() {
 
   const expectedState = sessionStorage.getItem(OAUTH_STATE_KEY);
   const rawPrefs = sessionStorage.getItem(OAUTH_PREFS_KEY);
+  const savedRedirect = safeRelativePath(sessionStorage.getItem(OAUTH_REDIRECT_KEY));
   sessionStorage.removeItem(OAUTH_STATE_KEY);
   sessionStorage.removeItem(OAUTH_PREFS_KEY);
+  sessionStorage.removeItem(OAUTH_REDIRECT_KEY);
 
   let prefs = {};
   if (rawPrefs) {
@@ -74,7 +84,12 @@ export function consumeGoogleRedirectHash() {
   }
 
   if (error) {
-    if (error === 'access_denied') return null;
+    if (error === 'access_denied') {
+      return {
+        error:
+          'Google Sign-In was cancelled or blocked for this account. If this app is in Google Testing mode, ensure your email is added as a test user.',
+      };
+    }
     return { error: `Google Sign-In was cancelled or failed (${error}).` };
   }
   if (!accessToken) {
@@ -84,19 +99,30 @@ export function consumeGoogleRedirectHash() {
     return { error: 'Google Sign-In session check failed (invalid state). Please try again.' };
   }
 
-  return { access_token: accessToken, ...prefs };
+  return { access_token: accessToken, ...(savedRedirect ? { redirectTo: savedRedirect } : {}), ...prefs };
 }
 
 export default function GoogleSignInButton({
   onError,
   label = 'Continue with Google',
   signupPrefs = null,
+  redirectTo = '',
 }) {
   const initialClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || readCachedClientId();
   const [clientId, setClientId] = useState(initialClientId);
   const [configured, setConfigured] = useState(Boolean(initialClientId));
   const [loaded, setLoaded] = useState(Boolean(initialClientId));
+  const [slowLoad, setSlowLoad] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
+
+  useEffect(() => {
+    if (loaded || configured) {
+      setSlowLoad(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlowLoad(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loaded, configured]);
 
   useEffect(() => {
     let active = true;
@@ -150,8 +176,16 @@ export default function GoogleSignInButton({
         window.crypto?.randomUUID?.() ||
         `${Date.now()}_${Math.random().toString(36).slice(2)}`;
       sessionStorage.setItem(OAUTH_STATE_KEY, state);
+      const safeTarget = safeRelativePath(redirectTo);
+      if (safeTarget) {
+        sessionStorage.setItem(OAUTH_REDIRECT_KEY, safeTarget);
+      } else {
+        sessionStorage.removeItem(OAUTH_REDIRECT_KEY);
+      }
       if (signupPrefs) {
         sessionStorage.setItem(OAUTH_PREFS_KEY, JSON.stringify(signupPrefs));
+      } else {
+        sessionStorage.removeItem(OAUTH_PREFS_KEY);
       }
 
       const authParams = new URLSearchParams({
@@ -182,7 +216,7 @@ export default function GoogleSignInButton({
         </div>
         <div className="flex h-11 w-full animate-pulse items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-slate-100 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-navy-800/60 dark:text-slate-400">
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" />
-          Loading Google Sign-In...
+          {slowLoad ? 'Waking up server for Google Sign-In...' : 'Loading Google Sign-In...'}
         </div>
       </div>
     );
