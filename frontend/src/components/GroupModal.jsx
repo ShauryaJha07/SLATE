@@ -251,7 +251,7 @@ export default function GroupModal({
       subtitle={
         isEdit
           ? 'Update group details, add people by email / @username / name, or remove members.'
-          : 'Add friends by email or @username — even unregistered emails appear immediately for splitting bills.'
+          : 'Create a group and invite members by email or @username.'
       }
       maxWidth={isEdit ? 'max-w-xl' : 'max-w-lg'}
     >
@@ -316,15 +316,15 @@ export default function GroupModal({
 
         {!isEdit && (
           <div>
-            <label className="slate-label">Add Members by Email or @username (optional)</label>
+            <label className="slate-label">Members (optional)</label>
             <input
               className="slate-input"
               value={memberEmails}
               onChange={(e) => setMemberEmails(e.target.value)}
-              placeholder="@rahul, friend@gmail.com, ajay@college.edu"
+              placeholder="name@example.com, @username"
             />
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Separate with commas. <strong>Unregistered emails are added immediately</strong> so you can split bills right away; registered users receive an invite.
+              Separate multiple entries with commas.
             </p>
           </div>
         )}
@@ -360,7 +360,7 @@ export default function GroupModal({
                     handleAddMemberDirectly();
                   }
                 }}
-                placeholder="friend@gmail.com, @rahul, or Ajay"
+                placeholder="Email, @username, or name"
               />
               <button
                 type="button"

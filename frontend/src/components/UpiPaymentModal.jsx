@@ -118,7 +118,7 @@ export default function UpiPaymentModal({
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-[#DCDCD8] px-4 py-8 text-center text-xs text-neutral-500 dark:border-[#323237] dark:text-neutral-400">
-            Enter a valid UPI ID (e.g. <code>rahul@okaxis</code>) to generate a scannable QR code.
+            Enter a valid UPI ID (e.g. <code>name@okaxis</code>) to generate a scannable QR code.
           </div>
         )}
 

@@ -212,7 +212,7 @@ export default function ExpenseModal({
   const handleMagicParse = async (overrideText) => {
     const trimmed = (overrideText ?? magicText).trim();
     if (!trimmed) {
-      setError('Describe the expense first, e.g. "Spent 200 for tea between Ajay, Shaurya".');
+      setError('Enter an expense description, e.g. "Dinner 1200 split equally".');
       return;
     }
     if (!groupId) {
@@ -671,9 +671,9 @@ export default function ExpenseModal({
       ];
     }
     return [
-      'Spent 200 for tea between Ajay, Shaurya',
-      'Dinner 1800 paid by me split with Rahul',
-      'Uber 450 split equally',
+      'Dinner 1200 split equally',
+      'Coffee 320 with Alex and Sam',
+      'Cab 450 paid by me',
     ];
   }, [members, user?.id]);
 
@@ -790,7 +790,7 @@ export default function ExpenseModal({
                     handleMagicParse();
                   }
                 }}
-                placeholder='e.g. "Spent 200 for tea between Ajay, Shaurya"'
+                placeholder='e.g. "Dinner 1200 split equally" or "Coffee 320 with Alex"'
                 className="slate-input resize-none text-sm"
               />
 

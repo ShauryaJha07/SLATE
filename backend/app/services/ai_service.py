@@ -933,7 +933,7 @@ def parse_expense_deterministic(
     # Extract amount (first number, stripping commas)
     amt_match = re.search(r"(?:₹|\$|€|£|¥|\brs\.?\s*|\binr\s*)?(\d[\d,]*(?:\.\d{1,3})?)", raw, re.I)
     if not amt_match:
-        raise AiServiceError("Could not detect an amount. Try e.g. 'Spent 200 for tea between Ajay, Shaurya'.", status_code=400)
+        raise AiServiceError("Could not detect an amount. Try e.g. 'Dinner 1200 split equally'.", status_code=400)
     amt = float(amt_match.group(1).replace(",", ""))
     if amt <= 0:
         raise AiServiceError("Amount must be greater than zero.", status_code=400)
@@ -1132,7 +1132,7 @@ def parse_expense_text_with_ai(
     except (TypeError, ValueError):
         amt = 0.0
     if amt <= 0:
-        raise AiServiceError("Could not detect a valid expense amount. Try e.g. 'Dinner 1200 split with Rahul'.", status_code=400)
+        raise AiServiceError("Could not detect a valid expense amount. Try e.g. 'Dinner 1200 split equally'.", status_code=400)
 
     raw_cur = str(parsed.get("currency") or default_currency).strip().upper()[:3]
     currency = raw_cur if raw_cur in SUPPORTED_CURRENCIES else default_currency

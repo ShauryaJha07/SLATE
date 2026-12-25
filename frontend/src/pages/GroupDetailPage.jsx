@@ -521,7 +521,7 @@ export default function GroupDetailPage() {
             <EmptyState
               icon={Sparkles}
               title="No expenses yet"
-              description='Add your first bill in one line — e.g. "Spent 200 for tea between Ajay, Shaurya". AI splits it and matches emails automatically.'
+              description='Describe an expense in one line to parse and split it automatically.'
               action={
                 <button
                   onClick={() => {
@@ -987,7 +987,7 @@ export default function GroupDetailPage() {
                     <UserPlus className="h-4 w-4 text-emerald-600" /> Add or Invite Member
                   </h3>
                   <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-                    Enter an <strong>email</strong> (even unregistered — added immediately!), <strong>@username</strong>, or just a <strong>guest name</strong> like Ajay.
+                    Add by email, @username, or name.
                   </p>
                   <form onSubmit={handleAddMember} className="flex gap-2">
                     <input
@@ -995,7 +995,7 @@ export default function GroupDetailPage() {
                       className="slate-input"
                       value={memberEmail}
                       onChange={(e) => setMemberEmail(e.target.value)}
-                      placeholder="friend@gmail.com, @rahul, or Ajay"
+                      placeholder="Email, @username, or name"
                       required
                     />
                     <button type="submit" className="btn-navy shrink-0">
