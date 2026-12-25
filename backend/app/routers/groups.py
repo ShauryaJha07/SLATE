@@ -1268,6 +1268,13 @@ def reassign_and_remove_member(
                     dst_alloc.label = src_alloc.label[:120]
                 if e.split_method in ("exact", "custom"):
                     dst_alloc.input_value = from_minor_units(dst_alloc.share_minor, e.currency)
+                elif e.split_method in ("percentage", "shares") and src_alloc.input_value is not None and dst_alloc.input_value is not None:
+                    from decimal import Decimal, InvalidOperation
+                    try:
+                        combined = Decimal(str(dst_alloc.input_value)) + Decimal(str(src_alloc.input_value))
+                        dst_alloc.input_value = format(combined.normalize(), "f")
+                    except (InvalidOperation, ValueError):
+                        pass
                 db.delete(src_alloc)
             else:
                 src_alloc.user_id = target_user_id

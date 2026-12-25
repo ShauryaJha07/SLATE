@@ -961,13 +961,22 @@ def parse_expense_deterministic(
                 unmatched_payer = True
                 unmatched_candidates.append(p_raw)
 
-    # Extract participants clause ("between ...", "among ...", "split with ...", "with ...")
+    # Extract participants clause ("between ...", "among ...", "split with ...", "with ...", or "on X for Y")
     split_clause = ""
+    clause_kind = ""
     clause_match = re.search(
         r"\b(?:split\s+(?:equally\s+)?(?:between|among|with)|between|among|with)\s+(.+)$",
         raw,
         re.I,
     )
+    if clause_match:
+        clause_kind = "with" if re.match(r"^(?:split\s+(?:equally\s+)?)?with\b", clause_match.group(0), re.I) else "between"
+    else:
+        # Handle phrasing like "Spent 200 on tea for Ajay and Shaurya"
+        for_match = re.search(r"\bon\s+.+?\s+for\s+(.+)$", raw, re.I)
+        if for_match:
+            clause_match = re.search(r"\bfor\s+(.+)$", raw, re.I)
+            clause_kind = "between"
     participant_ids: list[int] = []
     if clause_match:
         split_clause = clause_match.group(1)
@@ -995,6 +1004,9 @@ def parse_expense_deterministic(
                         participant_ids.append(matched)
                 else:
                     unmatched_candidates.append(cleaned)
+            # Natural phrasing: "Dinner 450 with Shaurya" implicitly includes the payer (you)
+            if clause_kind == "with" and paid_by_id == current_user_id and current_user_id not in participant_ids:
+                participant_ids.insert(0, current_user_id)
     else:
         participant_ids = sorted({int(m["id"]) for m in members})
 
@@ -1012,7 +1024,7 @@ def parse_expense_deterministic(
         title_src = raw[: clause_match.start()]
     title_src = re.sub(r"\bpaid\s+by\s+@?[a-zA-Z0-9._-]+\b", "", title_src, flags=re.I)
     title_src = re.sub(r"^@?[a-zA-Z][a-zA-Z0-9._-]*\s+paid\b", "", title_src, flags=re.I)
-    title_src = re.sub(r"\b(spent|paid|split|today|yesterday|for|on|at|rs\.?|inr|usd|eur|gbp|jpy|rupees?)\b", " ", title_src, flags=re.I)
+    title_src = re.sub(r"\b(spent|paid|split|equally|equal|today|yesterday|for|on|at|rs\.?|inr|usd|eur|gbp|jpy|rupees?)\b", " ", title_src, flags=re.I)
     title_src = title_src.replace(amt_match.group(0), " ")
     title_src = re.sub(r"[₹$€£¥,]+", " ", title_src)
     title_src = re.sub(r"\s+", " ", title_src).strip(" -:;.")

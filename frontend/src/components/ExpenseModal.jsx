@@ -831,9 +831,13 @@ export default function ExpenseModal({
               {members.map((m) => (
                 <span
                   key={m.user_id}
+                  title={!m.is_guest && m.email ? m.email : m.full_name}
                   className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E2] bg-white px-2 py-0.5 text-neutral-700 dark:border-[#2A2A2F] dark:bg-[#18181B] dark:text-neutral-300"
                 >
-                  {m.full_name}
+                  <span>{m.full_name}</span>
+                  {m.is_placeholder && !m.is_guest && m.email && (
+                    <span className="text-[10px] text-neutral-400">({m.email})</span>
+                  )}
                   {m.is_placeholder && (
                     <span className="rounded bg-amber-100 px-1 text-[9px] font-semibold uppercase text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
                       {memberDisplayTag(m)}
@@ -1033,16 +1037,22 @@ export default function ExpenseModal({
                       return (
                         <div
                           key={m.user_id}
+                          title={!m.is_guest && m.email ? m.email : m.full_name}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-[#1A1A1E]"
                         >
-                          <span className="font-semibold text-slate-800 dark:text-white">
-                            {m.full_name}
-                          </span>
-                          {m.is_placeholder && (
-                            <span className="rounded bg-amber-100 px-1 text-[9px] font-semibold uppercase text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                              {memberDisplayTag(m)}
+                          <div className="flex flex-col leading-tight">
+                            <span className="inline-flex items-center gap-1 font-semibold text-slate-800 dark:text-white">
+                              {m.full_name}
+                              {m.is_placeholder && (
+                                <span className="rounded bg-amber-100 px-1 text-[9px] font-semibold uppercase text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                  {memberDisplayTag(m)}
+                                </span>
+                              )}
                             </span>
-                          )}
+                            {m.is_placeholder && !m.is_guest && m.email && (
+                              <span className="text-[10px] text-slate-400">{m.email}</span>
+                            )}
+                          </div>
                           <span className="tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                             {computed ? formatCurrency(computed.share_amount, currency) : '—'}
                           </span>
