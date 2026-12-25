@@ -399,6 +399,68 @@ export default function GroupDetailPage() {
         </div>
       )}
 
+      {/* Quick group summary strip */}
+      {expenses.length > 0 && (() => {
+        const spendList = Object.values(group.total_spend_by_currency || {});
+        const myNetList = Object.values(group.user_net_by_currency || {});
+        return (
+          <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="slate-card px-4 py-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                Total Spend
+              </p>
+              <p className="tabular-nums mt-1 text-lg font-bold text-[#111111] dark:text-white">
+                {spendList.length > 0
+                  ? spendList.map((s) => formatCurrency(s.amount, s.currency)).join(' · ')
+                  : formatCurrency(0, group.default_currency)}
+              </p>
+            </div>
+            <div className="slate-card px-4 py-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                Your Net Balance
+              </p>
+              {myNetList.length > 0 ? (
+                <div className="mt-1 flex flex-wrap gap-x-2">
+                  {myNetList.map((n) => (
+                    <span
+                      key={n.currency}
+                      className={`tabular-nums text-lg font-bold ${
+                        n.net_balance_minor > 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : n.net_balance_minor < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-neutral-500 dark:text-neutral-400'
+                      }`}
+                    >
+                      {n.net_balance_minor > 0 ? '+' : ''}
+                      {formatCurrency(n.net_balance, n.currency)}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="tabular-nums mt-1 text-lg font-bold text-neutral-500 dark:text-neutral-400">
+                  Settled
+                </p>
+              )}
+            </div>
+            <div className="slate-card col-span-2 px-4 py-3 sm:col-span-1">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                Group Snapshot
+              </p>
+              <p className="mt-1 text-sm font-semibold text-[#111111] dark:text-white">
+                {group.member_count} member{group.member_count === 1 ? '' : 's'} · {expenses.length}{' '}
+                expense{expenses.length === 1 ? '' : 's'}
+                {group.pending_settlement_count > 0 && (
+                  <span className="ml-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                    · {group.pending_settlement_count} pending
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Tabs */}
       <div className="mb-6 flex gap-1 overflow-x-auto rounded-xl border border-[#E5E5E2] bg-white p-1 dark:border-[#26262A] dark:bg-[#161618]">
         {TABS.map((t) => {

@@ -649,7 +649,6 @@ export default function ExpenseModal({
 
   const minorUnits = getCurrencyMinorUnits(currency);
   const diffCurrency = selectedGroup && selectedGroup.default_currency !== currency;
-  const payerMember = members.find((m) => String(m.user_id) === String(paidById));
   const includedMembers = members.filter((m) => allocMap[m.user_id]?.included);
 
   const examplePrompts = useMemo(() => {
@@ -796,29 +795,35 @@ export default function ExpenseModal({
               />
 
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {examplePrompts.map((ex) => (
-                    <button
-                      key={ex}
-                      type="button"
-                      onClick={() => {
-                        setMagicText(ex);
-                        handleMagicParse(ex);
-                      }}
-                      className="rounded-full border border-[#DFDFDB] bg-white px-2.5 py-1 text-[11px] text-neutral-600 transition hover:border-[#111111] hover:text-[#111111] dark:border-[#2C2C32] dark:bg-[#18181B] dark:text-neutral-400 dark:hover:border-neutral-400 dark:hover:text-white"
-                    >
-                      {ex}
-                    </button>
-                  ))}
-                </div>
+                {!aiParsed ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {examplePrompts.map((ex) => (
+                      <button
+                        key={ex}
+                        type="button"
+                        onClick={() => {
+                          setMagicText(ex);
+                          handleMagicParse(ex);
+                        }}
+                        className="rounded-full border border-[#DFDFDB] bg-white px-2.5 py-1 text-[11px] text-neutral-600 transition hover:border-[#111111] hover:text-[#111111] dark:border-[#2C2C32] dark:bg-[#18181B] dark:text-neutral-400 dark:hover:border-neutral-400 dark:hover:text-white"
+                      >
+                        {ex}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Edit the sentence and press <kbd className="rounded border border-neutral-300 px-1 py-0.5 font-sans text-[10px] dark:border-neutral-600">Enter</kbd> to re-parse.
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => handleMagicParse()}
                   disabled={parsingMagic || !magicText.trim()}
-                  className="btn-primary shrink-0 px-4 py-2 text-xs"
+                  className={`${aiParsed ? 'btn-secondary' : 'btn-primary'} shrink-0 px-3.5 py-1.5 text-xs`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  {parsingMagic ? 'Parsing...' : 'Parse with AI'}
+                  {parsingMagic ? 'Parsing...' : aiParsed ? 'Re-parse' : 'Parse with AI'}
                 </button>
               </div>
             </div>
@@ -1006,12 +1011,27 @@ export default function ExpenseModal({
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Date: {expenseDate} · Paid by{' '}
-                      <strong className="text-slate-800 dark:text-slate-200">
-                        {payerMember?.full_name || 'You'}
-                      </strong>
-                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{expenseDate}</span>
+                      <span>·</span>
+                      <label className="inline-flex items-center gap-1.5">
+                        <span>Paid by</span>
+                        <select
+                          aria-label="Paid by"
+                          value={paidById}
+                          onChange={(e) => setPaidById(e.target.value)}
+                          className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold text-slate-800 focus:border-[#111111] focus:outline-none dark:border-slate-700 dark:bg-[#1A1A1E] dark:text-slate-100"
+                        >
+                          {members.map((m) => (
+                            <option key={m.user_id} value={m.user_id}>
+                              {m.full_name}
+                              {m.user_id === user?.id ? ' (You)' : ''}
+                              {m.is_placeholder ? ` (${memberDisplayTag(m)})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
                   </div>
                   <p className="tabular-nums text-xl font-bold text-slate-900 dark:text-white">
                     {formatCurrency(amount, currency)}
