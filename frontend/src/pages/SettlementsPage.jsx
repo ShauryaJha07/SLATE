@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeftRight, Check, Info, XCircle } from 'lucide-react';
+import { ArrowLeftRight, Check, Info, Sparkles, XCircle } from 'lucide-react';
 import Layout from '../components/Layout';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
+import SettlementModal from '../components/SettlementModal';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -16,17 +17,29 @@ export default function SettlementsPage() {
 
   const [statusFilter, setStatusFilter] = useState('');
   const [settlements, setSettlements] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [showSettleModal, setShowSettleModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(() => {
     setLoading(true);
-    api
-      .listAllSettlements({ status: statusFilter || undefined })
-      .then((res) => setSettlements(res.settlements || []))
+    Promise.all([
+      api.listAllSettlements({ status: statusFilter || undefined }),
+      api.listGroups(),
+    ])
+      .then(([res, grpRes]) => {
+        setSettlements(res.settlements || []);
+        const list = grpRes.groups || [];
+        setGroups(list);
+        if (!selectedGroupId && list[0]?.id) setSelectedGroupId(String(list[0].id));
+      })
       .catch((err) => toast.error(err.message))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter]);
+
+  const activeGroup = groups.find((g) => String(g.id) === String(selectedGroupId)) || groups[0] || null;
 
   useEffect(() => {
     loadData();
@@ -55,13 +68,39 @@ export default function SettlementsPage() {
   return (
     <Layout
       title="Settlements"
-      subtitle="Track pending and completed settlement payment records across all groups."
+      subtitle="Track pending and completed payments across your groups."
+      actions={
+        groups.length > 0 && (
+          <div className="flex items-center gap-2">
+            {groups.length > 1 && (
+              <select
+                aria-label="Select group to settle"
+                value={selectedGroupId}
+                onChange={(e) => setSelectedGroupId(e.target.value)}
+                className="slate-input w-auto py-1.5 text-xs"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSettleModal(true)}
+              className="btn-primary shrink-0 px-3.5 py-2 text-xs"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> Settle Up
+            </button>
+          </div>
+        )
+      }
     >
       <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-navy-900 dark:text-slate-300">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         <span>
-          SLATE tracks recorded payment statuses and keeps an immutable audit log. No actual bank
-          or card transfers are initiated automatically.
+          Payment records are saved for history — no real bank or card transfer is initiated.
         </span>
       </div>
 
@@ -148,7 +187,7 @@ export default function SettlementsPage() {
               {s.audit_records?.length > 0 && (
                 <details className="mt-3 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
                   <summary className="cursor-pointer font-semibold text-slate-500 dark:text-slate-400">
-                    Audit history ({s.audit_records.length} event(s))
+                    History ({s.audit_records.length} {s.audit_records.length === 1 ? 'event' : 'events'})
                   </summary>
                   <ul className="mt-2 space-y-1 text-slate-500 dark:text-slate-400">
                     {s.audit_records.map((r) => (
@@ -164,6 +203,13 @@ export default function SettlementsPage() {
           ))}
         </div>
       )}
+
+      <SettlementModal
+        open={showSettleModal}
+        onClose={() => setShowSettleModal(false)}
+        onSaved={loadData}
+        group={activeGroup}
+      />
     </Layout>
   );
 }

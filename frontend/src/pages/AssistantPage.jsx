@@ -20,7 +20,7 @@ export default function AssistantPage() {
     {
       role: 'model',
       content:
-        'Hi! I am **SLATE AI**, powered by the Google Gemini API. I read only your authorized, deterministically calculated SLATE ledger records—never inventing amounts or balances. Ask me anything about your groups, categories, or settlements!',
+        'Hi! I am **SLATE AI**. I read your real expenses and balances to answer questions accurately — never inventing numbers. Ask me about your groups, spending, or who owes whom.',
     },
   ]);
   const [input, setInput] = useState('');

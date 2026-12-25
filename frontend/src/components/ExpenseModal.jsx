@@ -668,7 +668,7 @@ export default function ExpenseModal({
       const rem = (Number.isFinite(totalNum) ? totalNum : 0) - sum;
       return `Entered: ${formatCurrency(sum, currency)} · Remaining: ${formatCurrency(rem, currency)}`;
     }
-    return 'Divided evenly across selected participants with exact minor-unit rounding.';
+    return 'Split evenly among selected members.';
   }, [members, allocMap, splitMethod, amount, currency]);
 
   const minorUnits = getCurrencyMinorUnits(currency);
@@ -708,7 +708,7 @@ export default function ExpenseModal({
       title={isEdit ? 'Edit Expense' : 'Add Expense'}
       subtitle={
         isEdit
-          ? 'Update expense details and exact minor-unit allocations.'
+          ? 'Update expense details and split.'
           : 'Just type what you spent — AI matches members (including unregistered emails) and splits it.'
       }
       maxWidth="max-w-2xl"

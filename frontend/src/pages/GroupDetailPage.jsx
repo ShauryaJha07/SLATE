@@ -17,6 +17,7 @@ import {
   QrCode,
   Receipt,
   Scale,
+  Search,
   Settings2,
   Share2,
   Sparkles,
@@ -92,6 +93,8 @@ export default function GroupDetailPage() {
 
   // Inline Smart Quick Bar state (auto-routes expense vs settlement)
   const [quickInput, setQuickInput] = useState('');
+  const [expenseSearch, setExpenseSearch] = useState('');
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('');
   const [expenseMagicSeed, setExpenseMagicSeed] = useState('');
   const [settlementMagicSeed, setSettlementMagicSeed] = useState('');
   const [initialInviteLinks, setInitialInviteLinks] = useState(
@@ -668,88 +671,212 @@ export default function GroupDetailPage() {
                 </button>
               }
             />
-          ) : (
-            <div className="slate-card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-navy-950/60 dark:text-slate-400">
-                    <tr>
-                      <th className="px-5 py-3">Expense</th>
-                      <th className="px-4 py-3">Category</th>
-                      <th className="px-4 py-3">Paid By</th>
-                      <th className="px-4 py-3">Split</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {expenses.map((e) => (
-                      <tr
-                        key={e.id}
-                        onClick={() => setDrawerExpense({ ...e, group_name: e.group_name || group.name })}
-                        className="cursor-pointer transition hover:bg-slate-50/80 dark:hover:bg-navy-800/40"
-                        title="Click to view split breakdown"
+          ) : (() => {
+            const categories = [...new Set(expenses.map((e) => e.category).filter(Boolean))].sort();
+            const query = expenseSearch.trim().toLowerCase();
+            const filteredExpenses = expenses.filter((e) => {
+              if (expenseCategoryFilter && e.category !== expenseCategoryFilter) return false;
+              if (!query) return true;
+              return (
+                (e.title || '').toLowerCase().includes(query) ||
+                (e.notes || '').toLowerCase().includes(query) ||
+                (e.paid_by?.full_name || '').toLowerCase().includes(query) ||
+                (e.category || '').toLowerCase().includes(query)
+              );
+            });
+
+            return (
+              <div className="space-y-3">
+                {expenses.length >= 4 && (
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                      <input
+                        type="text"
+                        value={expenseSearch}
+                        onChange={(e) => setExpenseSearch(e.target.value)}
+                        placeholder="Search expenses, payer, or notes..."
+                        className="slate-input py-1.5 pl-8 text-xs"
+                      />
+                    </div>
+                    {categories.length > 1 && (
+                      <select
+                        value={expenseCategoryFilter}
+                        onChange={(e) => setExpenseCategoryFilter(e.target.value)}
+                        className="slate-input py-1.5 text-xs sm:w-44"
                       >
-                        <td className="px-5 py-3.5">
-                          <p className="font-semibold text-slate-900 dark:text-white">{e.title}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {formatDate(e.expense_date, tz)}
-                            {e.notes ? ` · ${e.notes}` : ''}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{e.category}</td>
-                        <td className="px-4 py-3.5 text-slate-700 dark:text-slate-200">
-                          {e.paid_by?.full_name}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold capitalize text-slate-600 dark:bg-navy-800 dark:text-slate-300">
-                            {e.split_method} ({e.allocations.length})
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <p className="tabular-nums font-bold text-slate-900 dark:text-white">
-                            {formatCurrency(e.amount, e.currency)}
-                          </p>
-                          {e.currency !== e.group_currency && e.converted_amount && (
-                            <p className="tabular-nums text-xs text-slate-400">
-                              ≈ {formatCurrency(e.converted_amount, e.group_currency)} @{' '}
-                              {Number(e.exchange_rate_used).toFixed(4)}
+                        <option value="">All Categories</option>
+                        {categories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                {filteredExpenses.length === 0 ? (
+                  <div className="slate-card px-5 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
+                    No matching expenses.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpenseSearch('');
+                        setExpenseCategoryFilter('');
+                      }}
+                      className="font-semibold text-[#111111] underline dark:text-white"
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile stacked expense cards */}
+                    <div className="space-y-2.5 sm:hidden">
+                      {filteredExpenses.map((e) => (
+                        <div
+                          key={e.id}
+                          onClick={() => setDrawerExpense({ ...e, group_name: e.group_name || group.name })}
+                          className="slate-card cursor-pointer p-4 transition active:scale-[0.99]"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                                {e.title}
+                              </p>
+                              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                {e.paid_by?.full_name} paid · {formatDate(e.expense_date, tz)}
+                              </p>
+                            </div>
+                            <p className="tabular-nums shrink-0 text-sm font-bold text-slate-900 dark:text-white">
+                              {formatCurrency(e.amount, e.currency)}
                             </p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <div className="inline-flex gap-1">
-                            <button
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                setEditingExpense(e);
-                                setExpenseMagicSeed('');
-                                setShowExpenseModal(true);
-                              }}
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-navy-700 dark:hover:text-white"
-                              title="Edit expense"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                setDeletingExpense(e);
-                              }}
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
-                              title="Delete expense"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 dark:bg-navy-800 dark:text-slate-300">
+                                {e.category}
+                              </span>
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium capitalize text-slate-600 dark:bg-navy-800 dark:text-slate-300">
+                                {e.split_method} · {e.allocations.length}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  setEditingExpense(e);
+                                  setExpenseMagicSeed('');
+                                  setShowExpenseModal(true);
+                                }}
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-navy-700"
+                                title="Edit expense"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  setDeletingExpense(e);
+                                }}
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                                title="Delete expense"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop table */}
+                    <div className="slate-card hidden overflow-hidden sm:block">
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[680px] text-left text-sm">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-navy-950/60 dark:text-slate-400">
+                            <tr>
+                              <th className="px-5 py-3">Expense</th>
+                              <th className="px-4 py-3">Category</th>
+                              <th className="px-4 py-3">Paid By</th>
+                              <th className="px-4 py-3">Split</th>
+                              <th className="px-4 py-3 text-right">Amount</th>
+                              <th className="px-4 py-3 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {filteredExpenses.map((e) => (
+                              <tr
+                                key={e.id}
+                                onClick={() => setDrawerExpense({ ...e, group_name: e.group_name || group.name })}
+                                className="cursor-pointer transition hover:bg-slate-50/80 dark:hover:bg-navy-800/40"
+                                title="Click to view split breakdown"
+                              >
+                                <td className="px-5 py-3.5">
+                                  <p className="font-semibold text-slate-900 dark:text-white">{e.title}</p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    {formatDate(e.expense_date, tz)}
+                                    {e.notes ? ` · ${e.notes}` : ''}
+                                  </p>
+                                </td>
+                                <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{e.category}</td>
+                                <td className="px-4 py-3.5 text-slate-700 dark:text-slate-200">
+                                  {e.paid_by?.full_name}
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold capitalize text-slate-600 dark:bg-navy-800 dark:text-slate-300">
+                                    {e.split_method} ({e.allocations.length})
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3.5 text-right">
+                                  <p className="tabular-nums font-bold text-slate-900 dark:text-white">
+                                    {formatCurrency(e.amount, e.currency)}
+                                  </p>
+                                  {e.currency !== e.group_currency && e.converted_amount && (
+                                    <p className="tabular-nums text-xs text-slate-400">
+                                      ≈ {formatCurrency(e.converted_amount, e.group_currency)} @{' '}
+                                      {Number(e.exchange_rate_used).toFixed(4)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3.5 text-right">
+                                  <div className="inline-flex gap-1">
+                                    <button
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        setEditingExpense(e);
+                                        setExpenseMagicSeed('');
+                                        setShowExpenseModal(true);
+                                      }}
+                                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-navy-700 dark:hover:text-white"
+                                      title="Edit expense"
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </button>
+                                    <button
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        setDeletingExpense(e);
+                                      }}
+                                      className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                                      title="Delete expense"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -766,7 +893,7 @@ export default function GroupDetailPage() {
             <EmptyState
               icon={Scale}
               title="No ledger entries yet"
-              description="Once expenses are added, SLATE deterministically computes exact member balances and simplified transfers here."
+              description="Balances and suggested payments appear here once you add an expense."
             />
           ) : (
             balances.ledgers.map((ledger) => (
@@ -782,7 +909,7 @@ export default function GroupDetailPage() {
                         : 'border-rose-200 bg-rose-50 text-rose-700'
                     }`}
                   >
-                    Sum of net balances = {ledger.explanation?.sum_of_net_balances_minor} (Reconciled)
+                    {ledger.explanation?.reconciles_to_zero ? 'Balanced' : 'Check totals'}
                   </span>
                 </div>
 
