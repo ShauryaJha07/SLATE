@@ -410,6 +410,7 @@ export default function ExpensesPage() {
           setEditing(null);
         }}
         onSaved={loadData}
+        onGroupUpdated={loadData}
         groups={groups}
         initialExpense={editing}
       />

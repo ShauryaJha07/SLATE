@@ -40,6 +40,7 @@ class User(Base):
     auth_provider: Mapped[str] = mapped_column(String(20), nullable=False, default="email")
     google_sub: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, unique=True, index=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_placeholder: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

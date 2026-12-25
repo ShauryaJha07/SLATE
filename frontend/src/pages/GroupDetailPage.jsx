@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
@@ -16,9 +16,11 @@ import {
   Scale,
   Settings2,
   Share2,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import Layout from '../components/Layout';
@@ -27,6 +29,7 @@ import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import GroupModal from '../components/GroupModal';
 import ExpenseModal from '../components/ExpenseModal';
+import RemoveMemberModal from '../components/RemoveMemberModal';
 import SettlementModal from '../components/SettlementModal';
 import UpiPaymentModal from '../components/UpiPaymentModal';
 import { api } from '../lib/api';
@@ -37,15 +40,16 @@ import { buildWhatsAppSummary, printGroupStatement } from '../lib/printStatement
 
 const TABS = [
   { id: 'expenses', label: 'Expenses', icon: Receipt },
-  { id: 'balances', label: 'Balances & Simplify', icon: Scale },
+  { id: 'balances', label: 'Balances', icon: Scale },
   { id: 'settlements', label: 'Settlements', icon: ArrowLeftRight },
-  { id: 'members', label: 'Members & Invites', icon: Users },
+  { id: 'members', label: 'Members', icon: Users },
   { id: 'activity', label: 'Activity', icon: Settings2 },
 ];
 
 export default function GroupDetailPage() {
   const { groupId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const toast = useToast();
 
@@ -63,15 +67,26 @@ export default function GroupDetailPage() {
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [deletingExpense, setDeletingExpense] = useState(null);
+  const [removingMember, setRemovingMember] = useState(null);
   const [showSettlementModal, setShowSettlementModal] = useState(false);
   const [settlementPrefill, setSettlementPrefill] = useState(null);
   const [upiTransfer, setUpiTransfer] = useState(null);
+  const [initialInviteLinks, setInitialInviteLinks] = useState(
+    location.state?.inviteLinks || []
+  );
 
   const [memberEmail, setMemberEmail] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [latestInviteUrl, setLatestInviteUrl] = useState('');
+  const [latestMemberInvite, setLatestMemberInvite] = useState(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+
+  // Inline edit for placeholder/guest members on Members tab
+  const [editingMemberId, setEditingMemberId] = useState(null);
+  const [editMemberName, setEditMemberName] = useState('');
+  const [editMemberEmail, setEditMemberEmail] = useState('');
+  const [savingMemberEdit, setSavingMemberEdit] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -135,25 +150,47 @@ export default function GroupDetailPage() {
 
   const handleAddMember = async (e) => {
     e.preventDefault();
-    if (!memberEmail.trim()) return;
+    const raw = memberEmail.trim();
+    if (!raw) return;
     try {
-      const res = await api.addMember(group.id, { identifier: memberEmail.trim(), role: 'member' });
-      toast.success(res.message || 'Invitation sent! They will join after accepting.');
+      const payload = raw.includes('@')
+        ? { identifier: raw, role: 'member' }
+        : { full_name: raw, role: 'member' };
+      const res = await api.addMember(group.id, payload);
+      toast.success(res.message || 'Member updated.');
       setMemberEmail('');
+      if (res.invite_url) {
+        setLatestMemberInvite({ label: raw, url: res.invite_url, status: res.member_status });
+      }
       loadAll();
     } catch (err) {
       toast.error(err.message);
     }
   };
 
-  const handleRemoveMember = async (memberUserId, memberName) => {
+  const handleSaveMemberEdit = async (memberUserId) => {
+    if (!editMemberName.trim()) return;
+    setSavingMemberEdit(true);
     try {
-      await api.removeMember(group.id, memberUserId);
-      toast.success(`${memberName} removed from group.`);
-      if (memberUserId === user?.id) navigate('/groups');
-      else loadAll();
+      const payload = { full_name: editMemberName.trim() };
+      if (editMemberEmail.trim()) payload.email = editMemberEmail.trim();
+      await api.updateMember(group.id, memberUserId, payload);
+      setEditingMemberId(null);
+      toast.success('Updated member details.');
+      loadAll();
     } catch (err) {
       toast.error(err.message);
+    } finally {
+      setSavingMemberEdit(false);
+    }
+  };
+
+  const handleCopyText = async (text, label = 'Link copied!') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(label);
+    } catch {
+      toast.error('Could not copy. Please copy manually.');
     }
   };
 
@@ -247,69 +284,157 @@ export default function GroupDetailPage() {
         group.description ? ` — ${group.description}` : ''
       }`}
       actions={
-        <>
-          <Link to="/groups" className="btn-secondary px-3 py-2 text-xs">
-            <ArrowLeft className="h-3.5 w-3.5" /> Groups
-          </Link>
-          <button
-            type="button"
-            onClick={() => printGroupStatement(group, expenses, balances, tz)}
-            className="btn-secondary px-3 py-2 text-xs"
-            title="Open printable PDF settlement statement"
-          >
-            <FileDown className="h-3.5 w-3.5" /> PDF
-          </button>
-          {canManage && (
-            <button onClick={() => setShowEditGroup(true)} className="btn-secondary px-3 py-2 text-xs">
-              <Pencil className="h-3.5 w-3.5" /> Edit
-            </button>
-          )}
-          {isOwner && (
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link to="/groups" className="btn-secondary px-2.5 py-1.5 text-xs">
+              <ArrowLeft className="h-3.5 w-3.5" /> Groups
+            </Link>
             <button
-              onClick={() => setShowDeleteGroup(true)}
-              className="btn-secondary px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400"
+              type="button"
+              onClick={() => printGroupStatement(group, expenses, balances, tz)}
+              className="btn-secondary px-2.5 py-1.5 text-xs"
+              title="Open printable PDF settlement statement"
             >
-              <Trash2 className="h-3.5 w-3.5" /> Delete
+              <FileDown className="h-3.5 w-3.5" /> PDF
             </button>
-          )}
-          <button
-            onClick={() => {
-              setSettlementPrefill(null);
-              setShowSettlementModal(true);
-            }}
-            className="btn-navy py-2 text-xs"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" /> Record Payment
-          </button>
-          <button
-            onClick={() => {
-              setEditingExpense(null);
-              setShowExpenseModal(true);
-            }}
-            className="btn-primary py-2 text-xs"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add Expense
-          </button>
-        </>
+            {canManage && (
+              <button
+                onClick={() => setShowEditGroup(true)}
+                className="btn-secondary px-2.5 py-1.5 text-xs"
+                title="Edit group details and manage members"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </button>
+            )}
+            {isOwner && (
+              <button
+                onClick={() => setShowDeleteGroup(true)}
+                className="btn-secondary px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400"
+                title="Delete group"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Delete</span>
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setSettlementPrefill(null);
+                setShowSettlementModal(true);
+              }}
+              className="btn-secondary flex-1 py-2 text-xs sm:flex-none"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" /> Settle Up
+            </button>
+            <button
+              onClick={() => {
+                setEditingExpense(null);
+                setShowExpenseModal(true);
+              }}
+              className="btn-primary flex-1 py-2 text-xs sm:flex-none"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> Add Expense
+            </button>
+          </div>
+        </div>
       }
     >
+      {/* Shareable invite links banner shown right after creating a group with emails */}
+      {initialInviteLinks.length > 0 && (
+        <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                Group ready! Share invite links with your friends
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-800/80 dark:text-emerald-300/80">
+                Unregistered emails are already added as members so you can split bills right away. Share these links so they can sign up and claim their bills:
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInitialInviteLinks([])}
+              className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+              aria-label="Dismiss"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-3 space-y-2">
+            {initialInviteLinks.map((lnk, idx) => (
+              <div
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-white px-3 py-2 text-xs dark:border-emerald-500/20 dark:bg-[#161618]"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-slate-900 dark:text-white">{lnk.email}</span>{' '}
+                  <StatusBadge
+                    status={lnk.status === 'added_unregistered' ? 'unregistered' : 'invited'}
+                    label={lnk.status === 'added_unregistered' ? 'Added · Unregistered' : 'Invite Sent'}
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(lnk.invite_url, `Copied invite link for ${lnk.email}`)}
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    <Copy className="h-3 w-3" /> Copy Link
+                  </button>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Join my SLATE group "${group.name}": ${lnk.invite_url}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    <Share2 className="h-3 w-3 text-green-600 dark:text-green-400" /> WhatsApp
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="mb-6 flex gap-1 overflow-x-auto rounded-xl border border-[#E5E5E2] bg-white p-1 dark:border-[#26262A] dark:bg-[#161618]">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
+          const badgeCount =
+            t.id === 'expenses'
+              ? expenses.length
+              : t.id === 'members'
+              ? group.members?.length || 0
+              : t.id === 'settlements'
+              ? settlements.length
+              : null;
           return (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm ${
                 active
                   ? 'bg-[#111111] text-white dark:bg-[#F4F4F5] dark:text-[#111111]'
                   : 'text-neutral-600 hover:bg-[#F5F5F3] hover:text-[#111111] dark:text-neutral-400 dark:hover:bg-[#222226] dark:hover:text-white'
               }`}
             >
-              <Icon className="h-4 w-4" />
-              {t.label}
+              <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span>{t.label}</span>
+              {badgeCount !== null && badgeCount > 0 && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                    active
+                      ? 'bg-white/20 text-white dark:bg-black/15 dark:text-[#111111]'
+                      : 'bg-neutral-100 text-neutral-600 dark:bg-[#25252A] dark:text-neutral-300'
+                  }`}
+                >
+                  {badgeCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -320,9 +445,9 @@ export default function GroupDetailPage() {
         <div className="space-y-4">
           {expenses.length === 0 ? (
             <EmptyState
-              icon={Receipt}
+              icon={Sparkles}
               title="No expenses yet"
-              description="Add your first shared expense using equal, percentage, exact, shares, or custom splits."
+              description='Add your first bill in one line — e.g. "Spent 200 for tea between Ajay, Shaurya". AI splits it and matches emails automatically.'
               action={
                 <button
                   onClick={() => {
@@ -331,7 +456,7 @@ export default function GroupDetailPage() {
                   }}
                   className="btn-primary"
                 >
-                  <Plus className="h-4 w-4" /> Add Expense
+                  <Sparkles className="h-4 w-4" /> Add Expense with AI
                 </button>
               }
             />
@@ -449,10 +574,17 @@ export default function GroupDetailPage() {
                     <div key={mb.user_id} className="slate-card p-5">
                       <div className="flex items-start justify-between">
                         <div>
-                          <p className="font-bold text-slate-900 dark:text-white">
-                            {mb.user?.full_name}
-                          </p>
-                          <p className="text-xs text-slate-500">{mb.user?.email}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-slate-900 dark:text-white">
+                              {mb.user?.full_name}
+                            </p>
+                            {mb.user?.is_placeholder && (
+                              <StatusBadge status="unregistered" label="Unregistered" />
+                            )}
+                          </div>
+                          {mb.user?.email && !mb.user.email.endsWith('@guest.slate.local') && (
+                            <p className="text-xs text-slate-500">{mb.user.email}</p>
+                          )}
                         </div>
                         <StatusBadge status={mb.status} />
                       </div>
@@ -672,34 +804,101 @@ export default function GroupDetailPage() {
               Group Members ({group.members.length})
             </h3>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {group.members.map((m) => (
-                <div key={m.user_id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                      {m.full_name}{' '}
-                      {m.username && (
-                        <span className="font-medium text-emerald-700 dark:text-emerald-400">@{m.username}</span>
-                      )}{' '}
-                      {m.user_id === user?.id && <span className="text-xs text-slate-400">(You)</span>}
-                    </p>
-                    <p className="truncate text-xs text-slate-500">
-                      {m.email} · {m.country} · {m.preferred_currency}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge status={m.role} />
-                    {m.role !== 'owner' && (canManage || m.user_id === user?.id) && (
-                      <button
-                        onClick={() => handleRemoveMember(m.user_id, m.full_name)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/20"
-                        title={m.user_id === user?.id ? 'Leave group' : 'Remove member'}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+              {group.members.map((m) => {
+                const isEditingThis = editingMemberId === m.user_id;
+                return (
+                  <div key={m.user_id} className="py-3">
+                    {isEditingThis ? (
+                      <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-[#111113]">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <input
+                            className="slate-input py-1.5 text-xs"
+                            value={editMemberName}
+                            onChange={(e) => setEditMemberName(e.target.value)}
+                            placeholder="Display name"
+                          />
+                          <input
+                            type="email"
+                            className="slate-input py-1.5 text-xs"
+                            value={editMemberEmail}
+                            onChange={(e) => setEditMemberEmail(e.target.value)}
+                            placeholder="Email (optional)"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingMemberId(null)}
+                            className="btn-secondary px-2.5 py-1 text-xs"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingMemberEdit}
+                            onClick={() => handleSaveMemberEdit(m.user_id)}
+                            className="btn-primary px-3 py-1 text-xs"
+                          >
+                            {savingMemberEdit ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                            {m.full_name}{' '}
+                            {m.username && (
+                              <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                @{m.username}
+                              </span>
+                            )}{' '}
+                            {m.user_id === user?.id && (
+                              <span className="text-xs text-slate-400">(You)</span>
+                            )}
+                          </p>
+                          <p className="truncate text-xs text-slate-500">
+                            {m.is_guest
+                              ? 'Guest member (no email added yet)'
+                              : `${m.email} · ${m.country} · ${m.preferred_currency}`}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {m.is_placeholder ? (
+                            <StatusBadge status={m.is_guest ? 'guest' : 'unregistered'} />
+                          ) : (
+                            <StatusBadge status={m.role} />
+                          )}
+                          {m.is_placeholder && canManage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMemberId(m.user_id);
+                                setEditMemberName(m.full_name || '');
+                                setEditMemberEmail(m.is_guest ? '' : m.email || '');
+                              }}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+                              title="Edit name or email"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {m.role !== 'owner' && (canManage || m.user_id === user?.id) && (
+                            <button
+                              type="button"
+                              onClick={() => setRemovingMember(m)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/20"
+                              title={m.user_id === user?.id ? 'Leave group' : 'Remove member'}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -708,10 +907,10 @@ export default function GroupDetailPage() {
               <>
                 <div className="slate-card p-5">
                   <h3 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                    <UserPlus className="h-4 w-4 text-emerald-600" /> Invite Member by @username or Email
+                    <UserPlus className="h-4 w-4 text-emerald-600" /> Add or Invite Member
                   </h3>
                   <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-                    Sends a pending invitation — the user joins only after they accept it.
+                    Enter an <strong>email</strong> (even unregistered — added immediately!), <strong>@username</strong>, or just a <strong>guest name</strong> like Ajay.
                   </p>
                   <form onSubmit={handleAddMember} className="flex gap-2">
                     <input
@@ -719,13 +918,47 @@ export default function GroupDetailPage() {
                       className="slate-input"
                       value={memberEmail}
                       onChange={(e) => setMemberEmail(e.target.value)}
-                      placeholder="@rahul or rahul@gmail.com"
+                      placeholder="friend@gmail.com, @rahul, or Ajay"
                       required
                     />
                     <button type="submit" className="btn-navy shrink-0">
-                      Send Invite
+                      Add / Invite
                     </button>
                   </form>
+
+                  {latestMemberInvite && (
+                    <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                      <p className="mb-1.5 font-medium text-emerald-900 dark:text-emerald-200">
+                        Share link with {latestMemberInvite.label}:
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          readOnly
+                          value={latestMemberInvite.url}
+                          className="slate-input flex-1 py-1 text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(latestMemberInvite.url)}
+                          className="btn-secondary px-2 py-1"
+                          title="Copy invite link"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            `Join my SLATE group "${group.name}": ${latestMemberInvite.url}`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-secondary px-2 py-1"
+                          title="Share on WhatsApp"
+                        >
+                          <Share2 className="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
+                        </a>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="slate-card p-5">
@@ -848,6 +1081,11 @@ export default function GroupDetailPage() {
         onClose={() => setShowEditGroup(false)}
         initialGroup={group}
         onSaved={loadAll}
+        onGroupUpdated={(updated) => {
+          setGroup(updated);
+          loadAll();
+        }}
+        onRequestRemoveMember={(m) => setRemovingMember(m)}
       />
       <ExpenseModal
         open={showExpenseModal}
@@ -856,9 +1094,28 @@ export default function GroupDetailPage() {
           setEditingExpense(null);
         }}
         onSaved={loadAll}
+        onGroupUpdated={(updated) => {
+          setGroup(updated);
+          loadAll();
+        }}
         groups={[group]}
         defaultGroupId={group.id}
         initialExpense={editingExpense}
+      />
+      <RemoveMemberModal
+        open={Boolean(removingMember)}
+        onClose={() => setRemovingMember(null)}
+        group={group}
+        member={removingMember}
+        isSelf={removingMember?.user_id === user?.id}
+        onRemoved={({ leftGroup }) => {
+          if (leftGroup) navigate('/groups');
+          else loadAll();
+        }}
+        onSettleRequested={(prefill) => {
+          setSettlementPrefill(prefill);
+          setShowSettlementModal(true);
+        }}
       />
       <SettlementModal
         open={showSettlementModal}

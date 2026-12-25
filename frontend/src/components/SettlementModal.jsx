@@ -33,7 +33,7 @@ export default function SettlementModal({
     setAmount(prefill?.amount ? String(prefill.amount) : '');
     setCurrency(prefill?.currency || group.default_currency || 'INR');
     setPaymentMethod(prefill?.payment_method || (prefill?.currency === 'INR' ? 'UPI' : 'Bank Transfer'));
-    setReferenceNote(prefill?.reason || '');
+    setReferenceNote(prefill?.reference_note || prefill?.reason || '');
     setMarkCompleted(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, group?.id, prefill]);
@@ -109,6 +109,7 @@ export default function SettlementModal({
               {members.map((m) => (
                 <option key={m.user_id} value={m.user_id}>
                   {m.full_name}
+                  {m.is_placeholder ? ` (${m.is_guest ? 'Guest' : 'Unregistered'})` : ''}
                 </option>
               ))}
             </select>
@@ -124,6 +125,7 @@ export default function SettlementModal({
               {members.map((m) => (
                 <option key={m.user_id} value={m.user_id}>
                   {m.full_name}
+                  {m.is_placeholder ? ` (${m.is_guest ? 'Guest' : 'Unregistered'})` : ''}
                 </option>
               ))}
             </select>

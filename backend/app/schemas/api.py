@@ -83,6 +83,7 @@ class UserOut(BaseModel):
     upi_id: Optional[str] = None
     auth_provider: str = "email"
     email_verified: bool = False
+    is_placeholder: bool = False
     is_active: bool
     created_at: datetime
     preferences: UserPreferencesOut
@@ -178,7 +179,18 @@ class AddMemberRequest(BaseModel):
     identifier: Optional[str] = Field(default=None, max_length=255, description="User email or @username")
     email: Optional[EmailStr] = None
     username: Optional[str] = Field(default=None, max_length=32)
+    full_name: Optional[str] = Field(default=None, max_length=120, description="Optional display name for unregistered/guest member")
     role: Literal["admin", "member"] = "member"
+
+
+class UpdateMemberRequest(BaseModel):
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    email: Optional[EmailStr] = None
+
+
+class ReassignMemberRequest(BaseModel):
+    target_user_id: int
+    remove_after: bool = True
 
 
 class CreateInvitationRequest(BaseModel):

@@ -738,23 +738,302 @@ def scan_receipt_with_ai(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
 MAGIC_EXPENSE_INSTRUCTION = """You parse a short natural-language expense description into strict JSON for SLATE.
 Return ONLY a valid JSON object matching:
 {
-  "title": "Short clean title (e.g. Dinner, Uber, Rent)",
+  "title": "Short clean title (e.g. Tea, Dinner, Uber, Rent)",
   "amount": 0.00,
   "currency": "3-letter ISO code (default to provided default_currency unless another currency like USD/EUR/$ is explicitly mentioned)",
   "category": "One of: Food, Restaurants, Accommodation, Transportation, Shopping, Entertainment, Travel, Utilities, Rent, Healthcare, Education, Other",
   "date": "YYYY-MM-DD (resolve 'today'/'yesterday' relative to today_date)",
   "paid_by_id": 123,
+  "paid_by_name": null,
+  "unmatched_payer": false,
   "participant_ids": [123, 456],
-  "split_method": "equal",
+  "unmatched_names": [],
   "notes": "Brief optional note or null"
 }
 RULES:
-- "me" or "I" always maps to current_user_id.
-- Match member names fuzzily (first name or @username) strictly against the provided members list. NEVER invent user IDs.
-- If no payer is mentioned, set paid_by_id to current_user_id.
-- If no participants are mentioned (or "everyone"/"all"), include ALL member IDs from members.
+- "me", "I", "myself" always map to current_user_id.
+- Match EVERY mentioned person name fuzzily against ALL members using:
+  1. full_name (first name, last name, partial match, case-insensitive)
+  2. username (@handle without @)
+  3. email and email_prefix (e.g. "shaurya" matches "shaurya.jha07@gmail.com" even if is_unregistered is true)
+- NEVER invent user IDs. Only put IDs from the provided members list in paid_by_id and participant_ids.
+- CRITICAL: If a person name mentioned in the expense text does NOT match ANY member in the members list (for example, "Spent 200 for tea between Ajay, Shaurya" when only Shaurya is in members), put the unmatched name(s) in "unmatched_names" (e.g. ["Ajay"])! DO NOT drop them silently.
+- If the payer is a person name not found in members (e.g. "Ajay paid 200 for tea with Shaurya"), set paid_by_id to null, paid_by_name to "Ajay", unmatched_payer to true, AND include "Ajay" in unmatched_names.
+- If no payer is mentioned, set paid_by_id to current_user_id, paid_by_name to null, unmatched_payer to false.
+- If NO person names are mentioned at all (or "everyone"/"all"/"group"), set participant_ids to ALL member IDs and unmatched_names to [].
+- If specific names ARE mentioned and some matched and some didn't (e.g. "between Ajay, Shaurya"), put ONLY the matched IDs in participant_ids and the unmatched names in unmatched_names. Do NOT fall back to all members.
 - Respond ONLY with raw JSON, no markdown code fences.
 """
+
+
+def _tokenize_member(m: dict[str, Any]) -> set[str]:
+    tokens: set[str] = set()
+    full_name = str(m.get("full_name") or "").strip().lower()
+    if full_name:
+        tokens.add(full_name)
+        for part in full_name.replace(".", " ").replace("_", " ").replace("-", " ").split():
+            if len(part) >= 2:
+                tokens.add(part)
+    uname = str(m.get("username") or "").strip().lstrip("@").lower()
+    if uname:
+        tokens.add(uname)
+        for part in uname.replace(".", " ").replace("_", " ").replace("-", " ").split():
+            if len(part) >= 2:
+                tokens.add(part)
+    email = str(m.get("email") or "").strip().lower()
+    if email and not email.endswith("@guest.slate.local"):
+        tokens.add(email)
+        prefix = email.split("@", 1)[0].split("+", 1)[0]
+        tokens.add(prefix)
+        for part in prefix.replace(".", " ").replace("_", " ").replace("-", " ").split():
+            if len(part) >= 2:
+                tokens.add(part)
+    return tokens
+
+
+_NON_PERSON_STOPWORDS = {
+    "me", "i", "myself", "us", "we", "our", "all", "everyone", "everybody", "group",
+    "both", "them", "they", "you", "your", "team", "friends", "friend", "guys",
+    "split", "equal", "equally", "share", "shares", "exact", "percent", "percentage",
+    "between", "among", "with", "and", "or", "for", "of", "the", "a", "an", "in", "on",
+    "at", "to", "by", "from", "paid", "spent", "pay", "spend", "bought", "bill", "total",
+    "today", "yesterday", "tomorrow", "last", "night", "morning", "evening", "afternoon",
+    "inr", "rs", "rupees", "rupee", "usd", "eur", "gbp", "jpy", "aud", "cad", "sgd",
+    "tea", "coffee", "lunch", "dinner", "breakfast", "snack", "snacks", "food", "drinks",
+    "beer", "pizza", "burger", "uber", "ola", "cab", "taxi", "auto", "bus", "train",
+    "flight", "fuel", "petrol", "diesel", "rent", "wifi", "electricity", "water",
+    "grocery", "groceries", "shopping", "movie", "tickets", "hotel", "stay", "trip",
+}
+
+
+def _match_name_to_member(
+    raw_name: str,
+    members: list[dict[str, Any]],
+    current_user_id: int,
+) -> int | None:
+    """Match a spoken/typed name to a group member ID (full name, first name, username, or email prefix)."""
+    import re
+
+    clean = raw_name.strip().lstrip("@").lower()
+    clean = re.sub(r"[^a-z0-9._@\s-]", "", clean).strip()
+    if not clean:
+        return None
+    if clean in ("me", "i", "myself"):
+        return current_user_id
+
+    # Exact email / full name / username / token match first
+    exact_hits: list[int] = []
+    for m in members:
+        tokens = _tokenize_member(m)
+        if clean in tokens:
+            exact_hits.append(int(m["id"]))
+    if len(exact_hits) == 1:
+        return exact_hits[0]
+    if len(exact_hits) > 1:
+        return exact_hits[0]
+
+    # Prefix match (min 3 chars) against email prefix / name parts
+    if len(clean) >= 3:
+        prefix_hits: list[int] = []
+        for m in members:
+            for tok in _tokenize_member(m):
+                if tok.startswith(clean) or (len(tok) >= 3 and clean.startswith(tok) and abs(len(clean) - len(tok)) <= 2):
+                    prefix_hits.append(int(m["id"]))
+                    break
+        if len(prefix_hits) == 1:
+            return prefix_hits[0]
+
+    return None
+
+
+def _clean_unmatched_names(
+    raw_names: list[str],
+    members: list[dict[str, Any]],
+    current_user_id: int,
+) -> tuple[list[str], list[int]]:
+    """Deduplicate unmatched names and rescue any that actually match a member (e.g. via email prefix)."""
+    unmatched: list[str] = []
+    rescued_ids: list[int] = []
+    seen_lower: set[str] = set()
+    for item in raw_names:
+        name = str(item or "").strip().strip(",.;:!?()[]{}\"'")
+        if not name or len(name) < 2:
+            continue
+        low = name.lower().lstrip("@")
+        if low in _NON_PERSON_STOPWORDS or low.isdigit():
+            continue
+        matched_id = _match_name_to_member(name, members, current_user_id)
+        if matched_id is not None:
+            if matched_id not in rescued_ids:
+                rescued_ids.append(matched_id)
+            continue
+        if low not in seen_lower:
+            seen_lower.add(low)
+            display = name if any(c.isupper() for c in name) else name.title()
+            unmatched.append(display[:60])
+    return unmatched, rescued_ids
+
+
+def _guess_category(text: str) -> str:
+    low = text.lower()
+    if any(k in low for k in ("tea", "coffee", "cafe", "lunch", "dinner", "breakfast", "restaurant", "pizza", "burger", "biryani", "zomato", "swiggy")):
+        return "Restaurants" if any(k in low for k in ("dinner", "lunch", "restaurant", "pizza", "biryani", "zomato", "swiggy")) else "Food"
+    if any(k in low for k in ("grocery", "groceries", "vegetables", "milk", "supermarket", "blinkit", "zepto", "instamart")):
+        return "Food"
+    if any(k in low for k in ("uber", "ola", "cab", "taxi", "auto", "bus", "train", "metro", "petrol", "fuel", "diesel", "rapido")):
+        return "Transportation"
+    if any(k in low for k in ("flight", "hotel", "airbnb", "hostel", "trip", "tour", "resort")):
+        return "Travel"
+    if any(k in low for k in ("rent", "deposit", "lease")):
+        return "Rent"
+    if any(k in low for k in ("wifi", "internet", "electricity", "water", "gas", "bill", "recharge")):
+        return "Utilities"
+    if any(k in low for k in ("movie", "cinema", "concert", "game", "netflix", "spotify", "party")):
+        return "Entertainment"
+    if any(k in low for k in ("medicine", "doctor", "pharmacy", "hospital", "clinic")):
+        return "Healthcare"
+    if any(k in low for k in ("book", "books", "course", "fee", "tuition", "class")):
+        return "Education"
+    if any(k in low for k in ("shop", "shopping", "amazon", "flipkart", "clothes", "shoes")):
+        return "Shopping"
+    return "Other"
+
+
+def parse_expense_deterministic(
+    text: str,
+    *,
+    current_user_id: int,
+    default_currency: str,
+    members: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Fast local fallback parser for common phrasings like 'Spent 200 for tea between Ajay, Shaurya'."""
+    import re
+    from datetime import timedelta
+    from app.services.money import SUPPORTED_CURRENCIES
+
+    raw = (text or "").strip()
+    today_dt = datetime.now(timezone.utc)
+    clean_date = (today_dt - timedelta(days=1)).strftime("%Y-%m-%d") if "yesterday" in raw.lower() else today_dt.strftime("%Y-%m-%d")
+
+    # Detect currency
+    currency = default_currency
+    if re.search(r"(\$|usd)", raw, re.I):
+        currency = "USD"
+    elif re.search(r"(€|eur)", raw, re.I):
+        currency = "EUR"
+    elif re.search(r"(£|gbp)", raw, re.I):
+        currency = "GBP"
+    elif re.search(r"(¥|jpy)", raw, re.I):
+        currency = "JPY"
+    elif re.search(r"(₹|\brs\.?\b|\binr\b|rupees?)", raw, re.I):
+        currency = "INR"
+    if currency not in SUPPORTED_CURRENCIES:
+        currency = default_currency
+
+    # Extract amount (first number, stripping commas)
+    amt_match = re.search(r"(?:₹|\$|€|£|¥|\brs\.?\s*|\binr\s*)?(\d[\d,]*(?:\.\d{1,3})?)", raw, re.I)
+    if not amt_match:
+        raise AiServiceError("Could not detect an amount. Try e.g. 'Spent 200 for tea between Ajay, Shaurya'.", status_code=400)
+    amt = float(amt_match.group(1).replace(",", ""))
+    if amt <= 0:
+        raise AiServiceError("Amount must be greater than zero.", status_code=400)
+
+    # Extract payer ("paid by X" or "X paid")
+    paid_by_id: int | None = current_user_id
+    paid_by_name: str | None = None
+    unmatched_payer = False
+    unmatched_candidates: list[str] = []
+
+    payer_match = re.search(r"\bpaid\s+by\s+(@?[a-zA-Z][a-zA-Z0-9._-]*)", raw, re.I)
+    if not payer_match:
+        payer_match = re.search(r"^(@?[a-zA-Z][a-zA-Z0-9._-]*)\s+paid\b", raw, re.I)
+    if payer_match:
+        p_raw = payer_match.group(1).strip()
+        if p_raw.lower() in ("me", "i", "myself"):
+            paid_by_id = current_user_id
+        else:
+            matched_p = _match_name_to_member(p_raw, members, current_user_id)
+            if matched_p is not None:
+                paid_by_id = matched_p
+            else:
+                paid_by_id = None
+                paid_by_name = p_raw.title()
+                unmatched_payer = True
+                unmatched_candidates.append(p_raw)
+
+    # Extract participants clause ("between ...", "among ...", "split with ...", "with ...")
+    split_clause = ""
+    clause_match = re.search(
+        r"\b(?:split\s+(?:equally\s+)?(?:between|among|with)|between|among|with)\s+(.+)$",
+        raw,
+        re.I,
+    )
+    participant_ids: list[int] = []
+    if clause_match:
+        split_clause = clause_match.group(1)
+        # Strip trailing modifiers like "today", "yesterday", "equally", "paid by X"
+        split_clause = re.sub(r"\bpaid\s+by\s+@?[a-zA-Z0-9._-]+\b", "", split_clause, flags=re.I)
+        split_clause = re.sub(r"\b(equally|equal|split|today|yesterday|etc\.?|only)\b", "", split_clause, flags=re.I)
+        if re.search(r"\b(all|everyone|everybody|group)\b", split_clause, re.I):
+            participant_ids = sorted({int(m["id"]) for m in members})
+        else:
+            parts = re.split(r"[,&/]|\band\b", split_clause, flags=re.I)
+            for token in parts:
+                cleaned = token.strip().strip(",.;:!?()[]{}\"'")
+                if not cleaned:
+                    continue
+                low = cleaned.lower().lstrip("@")
+                if low in ("me", "i", "myself"):
+                    if current_user_id not in participant_ids:
+                        participant_ids.append(current_user_id)
+                    continue
+                if len(cleaned) < 2 or low in _NON_PERSON_STOPWORDS or low.isdigit():
+                    continue
+                matched = _match_name_to_member(cleaned, members, current_user_id)
+                if matched is not None:
+                    if matched not in participant_ids:
+                        participant_ids.append(matched)
+                else:
+                    unmatched_candidates.append(cleaned)
+    else:
+        participant_ids = sorted({int(m["id"]) for m in members})
+
+    unmatched_names, rescued_ids = _clean_unmatched_names(unmatched_candidates, members, current_user_id)
+    for rid in rescued_ids:
+        if rid not in participant_ids:
+            participant_ids.append(rid)
+
+    if not participant_ids and not unmatched_names:
+        participant_ids = sorted({int(m["id"]) for m in members})
+
+    # Derive title cleanly
+    title_src = raw
+    if clause_match:
+        title_src = raw[: clause_match.start()]
+    title_src = re.sub(r"\bpaid\s+by\s+@?[a-zA-Z0-9._-]+\b", "", title_src, flags=re.I)
+    title_src = re.sub(r"^@?[a-zA-Z][a-zA-Z0-9._-]*\s+paid\b", "", title_src, flags=re.I)
+    title_src = re.sub(r"\b(spent|paid|split|today|yesterday|for|on|at|rs\.?|inr|usd|eur|gbp|jpy|rupees?)\b", " ", title_src, flags=re.I)
+    title_src = title_src.replace(amt_match.group(0), " ")
+    title_src = re.sub(r"[₹$€£¥,]+", " ", title_src)
+    title_src = re.sub(r"\s+", " ", title_src).strip(" -:;.")
+    title = title_src.title()[:120] if len(title_src) >= 2 else "Shared Expense"
+
+    return {
+        "title": title,
+        "amount": _format_currency_amount(amt, currency),
+        "currency": currency,
+        "category": _guess_category(raw),
+        "date": clean_date,
+        "paid_by_id": paid_by_id,
+        "paid_by_name": paid_by_name,
+        "unmatched_payer": unmatched_payer,
+        "participant_ids": participant_ids,
+        "unmatched_names": unmatched_names,
+        "split_method": "equal",
+        "notes": None,
+        "model": "smart-parser",
+        "used_fallback": True,
+    }
 
 
 def parse_expense_text_with_ai(
@@ -848,16 +1127,47 @@ def parse_expense_text_with_ai(
     raw_cat = str(parsed.get("category") or "Other").strip()
     category = raw_cat if raw_cat in RECEIPT_SCAN_CATEGORIES else "Other"
 
+    # Resolve payer + unmatched payer
+    unmatched_payer = bool(parsed.get("unmatched_payer"))
+    paid_by_name = str(parsed.get("paid_by_name") or "").strip()[:60] or None
     paid_by_raw = _safe_int_id(parsed.get("paid_by_id"))
-    paid_by_id = paid_by_raw if paid_by_raw in valid_ids else current_user_id
+    paid_by_id: int | None
+    if paid_by_raw is not None and paid_by_raw in valid_ids:
+        paid_by_id = paid_by_raw
+        unmatched_payer = False
+        paid_by_name = None
+    elif paid_by_name:
+        rescued_payer = _match_name_to_member(paid_by_name, members, current_user_id)
+        if rescued_payer is not None and rescued_payer in valid_ids:
+            paid_by_id = rescued_payer
+            unmatched_payer = False
+            paid_by_name = None
+        else:
+            paid_by_id = None
+            unmatched_payer = True
+    else:
+        paid_by_id = current_user_id
+        unmatched_payer = False
 
+    # Resolve participants
     raw_parts = parsed.get("participant_ids") or []
     part_ids: list[int] = []
     for p in raw_parts:
         pid = _safe_int_id(p)
         if pid is not None and pid in valid_ids and pid not in part_ids:
             part_ids.append(pid)
-    if not part_ids:
+
+    # Resolve & sanitize unmatched names (and cross-check email prefixes / full names)
+    raw_unmatched = list(parsed.get("unmatched_names") or [])
+    if unmatched_payer and paid_by_name:
+        raw_unmatched.append(paid_by_name)
+    unmatched_names, rescued_part_ids = _clean_unmatched_names(raw_unmatched, members, current_user_id)
+    for rid in rescued_part_ids:
+        if rid in valid_ids and rid not in part_ids:
+            part_ids.append(rid)
+
+    # Only fall back to all members when NO unmatched names were detected
+    if not part_ids and not unmatched_names:
         part_ids = sorted(valid_ids)
 
     date_val = parsed.get("date")
@@ -877,8 +1187,12 @@ def parse_expense_text_with_ai(
         "category": category,
         "date": clean_date,
         "paid_by_id": paid_by_id,
+        "paid_by_name": paid_by_name,
+        "unmatched_payer": unmatched_payer,
         "participant_ids": part_ids,
+        "unmatched_names": unmatched_names,
         "split_method": "equal",
         "notes": str(parsed.get("notes") or "").strip()[:240] or None,
         "model": model,
+        "used_fallback": False,
     }

@@ -17,15 +17,32 @@ from app.core.deps import (
 )
 from app.core.security import generate_invite_token, hash_invite_token
 from app.database import get_db
-from app.models.entities import ActivityLog, Expense, Group, GroupMember, Invitation, Settlement, User
+from app.models.entities import (
+    ActivityLog,
+    Expense,
+    ExpenseAllocation,
+    ExpenseParticipant,
+    Group,
+    GroupMember,
+    Invitation,
+    Settlement,
+    User,
+)
 from app.schemas.api import (
     AddMemberRequest,
     CreateInvitationRequest,
     GROUP_CATEGORIES,
     GroupCreateRequest,
     GroupUpdateRequest,
+    ReassignMemberRequest,
+    UpdateMemberRequest,
 )
 from app.services.activity import log_activity, notify_group_members, notify_users
+from app.services.guests import (
+    create_placeholder_user,
+    is_guest_email,
+    looks_like_email,
+)
 from app.services.balance_engine import (
     LedgerExpense,
     LedgerSettlement,
@@ -98,6 +115,8 @@ def _build_group_payload(
             "full_name": users_map[m.user_id].full_name if m.user_id in users_map else f"User {m.user_id}",
             "username": users_map[m.user_id].username if m.user_id in users_map else None,
             "email": users_map[m.user_id].email if m.user_id in users_map else "",
+            "is_placeholder": bool(getattr(users_map[m.user_id], "is_placeholder", False)) if m.user_id in users_map else False,
+            "is_guest": is_guest_email(users_map[m.user_id].email) if m.user_id in users_map else False,
             "avatar_url": users_map[m.user_id].avatar_url if m.user_id in users_map else None,
             "upi_id": getattr(users_map[m.user_id], "upi_id", None) if m.user_id in users_map else None,
             "country": users_map[m.user_id].country if m.user_id in users_map else "IN",
@@ -544,16 +563,91 @@ def decline_invitation_by_token(
     return {"message": "Invitation declined."}
 
 
-def _find_user_by_identifier(db: Session, raw: str) -> tuple[User | None, str]:
+def _find_user_by_identifier(
+    db: Session,
+    raw: str,
+    *,
+    include_placeholder: bool = False,
+) -> tuple[User | None, str]:
     """Resolve a user by email or @username. Returns (user_or_none, normalized_identifier)."""
     cleaned = (raw or "").strip()
     if not cleaned:
         return None, ""
-    if "@" in cleaned and not cleaned.startswith("@") and "." in cleaned.split("@", 1)[1]:
+    if looks_like_email(cleaned):
         norm = cleaned.lower()
-        return db.query(User).filter(User.email == norm, User.is_active.is_(True)).first(), norm
+        q = db.query(User).filter(User.email == norm)
+        if not include_placeholder:
+            q = q.filter(User.is_active.is_(True))
+        return q.first(), norm
     uname = cleaned.lstrip("@").lower()
     return db.query(User).filter(User.username == uname, User.is_active.is_(True)).first(), f"@{uname}"
+
+
+def _build_member_impact(db: Session, group_id: int, member_user_id: int) -> dict:
+    """Compute expenses, settlements, and unsettled balances for a member inside a group."""
+    exp_rows = (
+        db.query(Expense)
+        .options(selectinload(Expense.allocations))
+        .filter(Expense.group_id == group_id)
+        .all()
+    )
+    stl_rows = db.query(Settlement).filter(Settlement.group_id == group_id).all()
+    all_mids = [m.user_id for m in db.query(GroupMember).filter(GroupMember.group_id == group_id).all()]
+
+    paid_expense_count = sum(1 for e in exp_rows if e.paid_by_id == member_user_id)
+    split_expense_count = sum(
+        1 for e in exp_rows if any(a.user_id == member_user_id for a in e.allocations)
+    )
+    involved_expense_ids = {
+        e.id
+        for e in exp_rows
+        if e.paid_by_id == member_user_id or any(a.user_id == member_user_id for a in e.allocations)
+    }
+    settlement_count = sum(
+        1
+        for s in stl_rows
+        if s.from_user_id == member_user_id or s.to_user_id == member_user_id
+    )
+
+    balances = compute_currency_balances(
+        all_mids,
+        [
+            LedgerExpense(
+                e.id,
+                e.currency,
+                e.amount_minor,
+                e.paid_by_id,
+                [(a.user_id, a.share_minor) for a in e.allocations],
+            )
+            for e in exp_rows
+        ],
+        [
+            LedgerSettlement(s.id, s.currency, s.from_user_id, s.to_user_id, s.amount_minor, s.status)
+            for s in stl_rows
+        ],
+    )
+    unsettled_currencies: list[dict] = []
+    for cur, rows in sorted(balances.items()):
+        mine = next((r for r in rows if r.user_id == member_user_id), None)
+        if mine and mine.net_balance_minor != 0:
+            unsettled_currencies.append(
+                {
+                    "currency": cur,
+                    "net_balance_minor": mine.net_balance_minor,
+                    "net_balance": from_minor_units(mine.net_balance_minor, cur),
+                }
+            )
+
+    return {
+        "member_user_id": member_user_id,
+        "expense_count": len(involved_expense_ids),
+        "paid_expense_count": paid_expense_count,
+        "split_expense_count": split_expense_count,
+        "settlement_count": settlement_count,
+        "unsettled_currencies": unsettled_currencies,
+        "has_unsettled_balance": len(unsettled_currencies) > 0,
+        "can_remove_directly": len(unsettled_currencies) == 0,
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_scope("write"))])
@@ -562,13 +656,19 @@ def create_group(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Create a new group and send pending invitations (requiring acceptance) to listed emails or @usernames."""
+    """Create a new group.
+
+    - Active registered users receive a pending invitation (must accept to join).
+    - Unregistered email addresses are immediately added as visible placeholder members
+      so bills can be split right away, AND receive a pending invite link to claim later.
+    """
     try:
         currency = normalize_currency(payload.default_currency)
     except MoneyValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     category = payload.category if payload.category in GROUP_CATEGORIES else "Other"
+    settings = get_settings()
 
     group = Group(
         name=payload.name.strip(),
@@ -583,21 +683,25 @@ def create_group(
     db.add(GroupMember(group_id=group.id, user_id=user.id, role="owner"))
 
     invited_emails: list[str] = []
+    added_unregistered_emails: list[str] = []
     unregistered_emails: list[str] = []
+    invite_links: list[dict] = []
     seen_user_ids: set[int] = {user.id}
     seen_raw: set[str] = set()
 
     raw_invites = [str(e) for e in payload.member_emails] + [str(i) for i in payload.member_identifiers]
     for raw in raw_invites:
-        member_user, norm = _find_user_by_identifier(db, raw)
+        member_user, norm = _find_user_by_identifier(db, raw, include_placeholder=True)
         if not norm or norm in seen_raw:
             continue
         seen_raw.add(norm)
-        if member_user:
+
+        if member_user and not getattr(member_user, "is_placeholder", False):
+            # Existing active registered user: keep consent-based pending invitation
             if member_user.id in seen_user_ids:
                 continue
             seen_user_ids.add(member_user.id)
-            _create_email_invitation(
+            _inv, raw_token = _create_email_invitation(
                 db,
                 group=group,
                 inviter=user,
@@ -605,6 +709,44 @@ def create_group(
                 target_user=member_user,
             )
             invited_emails.append(member_user.email.lower())
+            invite_links.append(
+                {
+                    "email": member_user.email.lower(),
+                    "name": member_user.full_name,
+                    "status": "invited",
+                    "invite_url": f"{settings.frontend_url.rstrip('/')}/join/{raw_token}",
+                }
+            )
+        elif looks_like_email(norm):
+            # Unregistered email: add immediately as a visible placeholder member + create claim invite
+            placeholder = member_user
+            if not placeholder:
+                placeholder = create_placeholder_user(
+                    db,
+                    email=norm,
+                    country=user.country,
+                    preferred_currency=currency,
+                )
+            if placeholder.id in seen_user_ids:
+                continue
+            seen_user_ids.add(placeholder.id)
+            db.add(GroupMember(group_id=group.id, user_id=placeholder.id, role="member"))
+            _inv, raw_token = _create_email_invitation(
+                db,
+                group=group,
+                inviter=user,
+                target_email=norm,
+                target_user=None,
+            )
+            added_unregistered_emails.append(norm)
+            invite_links.append(
+                {
+                    "email": norm,
+                    "name": placeholder.full_name,
+                    "status": "added_unregistered",
+                    "invite_url": f"{settings.frontend_url.rstrip('/')}/join/{raw_token}",
+                }
+            )
         else:
             unregistered_emails.append(norm)
 
@@ -626,14 +768,30 @@ def create_group(
             summary=f"{user.full_name} sent pending invitation(s) to {', '.join(invited_emails)}.",
             entity_type="invitation",
         )
+    if added_unregistered_emails:
+        log_activity(
+            db,
+            group_id=group.id,
+            actor_id=user.id,
+            event_type="member_added_unregistered",
+            summary=(
+                f"{user.full_name} added unregistered email(s) to split bills immediately: "
+                f"{', '.join(added_unregistered_emails)}."
+            ),
+            entity_type="member",
+        )
 
     db.commit()
     db.refresh(group)
     response = _serialize_group(db, group, user.id, include_details=True)
     if invited_emails:
         response["invited_emails"] = invited_emails
+    if added_unregistered_emails:
+        response["added_unregistered_emails"] = added_unregistered_emails
     if unregistered_emails:
         response["unregistered_emails"] = unregistered_emails
+    if invite_links:
+        response["invite_links"] = invite_links
     return response
 
 
@@ -712,23 +870,140 @@ def add_member(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Send a pending group invitation to an existing user by email or @username (requires approval)."""
-    group, _membership = require_group_admin(db, group_id, user.id)
-    raw_identifier = payload.identifier or payload.username or (str(payload.email) if payload.email else "")
-    if not raw_identifier.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provide a friend's email address or @username.",
-        )
+    """Add or invite a member to the group.
 
-    target_user, norm_label = _find_user_by_identifier(db, raw_identifier)
+    - Active registered user (by email or @username): sends a pending invitation requiring approval.
+    - Unregistered email: adds them immediately as a visible placeholder member so bills can be split right away,
+      AND creates a pending invite link to share / auto-link when they register.
+    - Name-only guest (full_name without email/username): adds them immediately as a guest member.
+    """
+    group, _membership = require_group_admin(db, group_id, user.id)
+    settings = get_settings()
+    raw_identifier = (payload.identifier or payload.username or (str(payload.email) if payload.email else "")).strip()
+    raw_name = (payload.full_name or "").strip()
+
+    # Case 1: Name-only guest (e.g. inline creation of "Ajay" from AI Magic Fill)
+    if not raw_identifier:
+        if not raw_name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Provide an email address, @username, or guest name.",
+            )
+        guest = create_placeholder_user(
+            db,
+            full_name=raw_name,
+            country=user.country,
+            preferred_currency=group.default_currency,
+        )
+        db.add(GroupMember(group_id=group.id, user_id=guest.id, role="member"))
+        log_activity(
+            db,
+            group_id=group.id,
+            actor_id=user.id,
+            event_type="member_added_guest",
+            summary=f"{user.full_name} added guest member '{guest.full_name}' to '{group.name}'.",
+            entity_type="member",
+            entity_id=guest.id,
+        )
+        db.commit()
+        result = _serialize_group(db, group, user.id, include_details=True)
+        result["message"] = f"Added '{guest.full_name}' as a guest member. You can split bills right away."
+        result["member_status"] = "added_guest"
+        result["member"] = next((m for m in result["members"] if m["user_id"] == guest.id), None)
+        return result
+
+    target_user, norm_label = _find_user_by_identifier(db, raw_identifier, include_placeholder=True)
+
+    # Case 2: Unregistered real email -> add immediately as placeholder member + create claim invite link
+    if not target_user and looks_like_email(raw_identifier):
+        target_email = raw_identifier.lower()
+        placeholder = create_placeholder_user(
+            db,
+            email=target_email,
+            full_name=raw_name or None,
+            country=user.country,
+            preferred_currency=group.default_currency,
+        )
+        db.add(GroupMember(group_id=group.id, user_id=placeholder.id, role="member"))
+        _inv, raw_token = _create_email_invitation(
+            db,
+            group=group,
+            inviter=user,
+            target_email=target_email,
+            target_user=None,
+        )
+        log_activity(
+            db,
+            group_id=group.id,
+            actor_id=user.id,
+            event_type="member_added_unregistered",
+            summary=(
+                f"{user.full_name} added {placeholder.full_name} ({target_email}, unregistered) to '{group.name}'."
+            ),
+            entity_type="member",
+            entity_id=placeholder.id,
+        )
+        db.commit()
+        result = _serialize_group(db, group, user.id, include_details=True)
+        result["message"] = (
+            f"Added {target_email} immediately so you can split bills now. "
+            "Share the invite link so they can sign up and claim their bills."
+        )
+        result["member_status"] = "added_unregistered"
+        result["invite_url"] = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+        result["member"] = next((m for m in result["members"] if m["user_id"] == placeholder.id), None)
+        return result
+
+    # Case 3: Existing placeholder email being added to another group
+    if target_user and getattr(target_user, "is_placeholder", False):
+        existing = (
+            db.query(GroupMember)
+            .filter(GroupMember.group_id == group_id, GroupMember.user_id == target_user.id)
+            .first()
+        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email is already a member of the group.",
+            )
+        if raw_name and target_user.full_name != raw_name:
+            target_user.full_name = raw_name[:120]
+        db.add(GroupMember(group_id=group.id, user_id=target_user.id, role="member"))
+        _inv, raw_token = _create_email_invitation(
+            db,
+            group=group,
+            inviter=user,
+            target_email=target_user.email.lower(),
+            target_user=None,
+        )
+        log_activity(
+            db,
+            group_id=group.id,
+            actor_id=user.id,
+            event_type="member_added_unregistered",
+            summary=(
+                f"{user.full_name} added {target_user.full_name} ({target_user.email}, unregistered) to '{group.name}'."
+            ),
+            entity_type="member",
+            entity_id=target_user.id,
+        )
+        db.commit()
+        result = _serialize_group(db, group, user.id, include_details=True)
+        result["message"] = f"Added {target_user.email} immediately. You can split bills with them now."
+        result["member_status"] = "added_unregistered"
+        result["invite_url"] = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+        result["member"] = next((m for m in result["members"] if m["user_id"] == target_user.id), None)
+        return result
+
+    # Case 4: Unknown @username (not an email)
     if not target_user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No active SLATE account found for '{norm_label}'. Check the @username/email or create an invite link.",
+            detail=f"No active SLATE account found for '{norm_label}'. Enter an email address to add them immediately, or share an invite link.",
         )
-    target_email = target_user.email.lower()
 
+    # Case 5: Existing active registered user -> consent-based pending invitation
+    target_email = target_user.email.lower()
     existing = (
         db.query(GroupMember)
         .filter(GroupMember.group_id == group_id, GroupMember.user_id == target_user.id)
@@ -755,7 +1030,7 @@ def add_member(
             detail="A pending invitation has already been sent to this user.",
         )
 
-    _create_email_invitation(
+    _inv, raw_token = _create_email_invitation(
         db,
         group=group,
         inviter=user,
@@ -774,6 +1049,282 @@ def add_member(
     db.commit()
     result = _serialize_group(db, group, user.id, include_details=True)
     result["message"] = f"Invitation sent to {target_user.full_name}. They will join after accepting."
+    result["member_status"] = "invited"
+    result["invite_url"] = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+    return result
+
+
+@router.patch("/{group_id}/members/{member_user_id}", dependencies=[Depends(require_scope("write"))])
+def update_member(
+    group_id: int,
+    member_user_id: int,
+    payload: UpdateMemberRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Edit display name or attach/update email for an unregistered/guest member."""
+    group, _actor = require_group_admin(db, group_id, user.id)
+    target_membership = (
+        db.query(GroupMember)
+        .filter(GroupMember.group_id == group_id, GroupMember.user_id == member_user_id)
+        .first()
+    )
+    if not target_membership:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found in group.")
+
+    target_user = db.query(User).filter(User.id == member_user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member user not found.")
+    if not getattr(target_user, "is_placeholder", False):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Registered users manage their own name and email in Settings.",
+        )
+
+    if payload.full_name is not None:
+        cleaned = payload.full_name.strip()[:120]
+        if len(cleaned) < 1:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name cannot be empty.")
+        target_user.full_name = cleaned
+
+    if payload.email is not None:
+        old_email = (target_user.email or "").strip().lower()
+        new_email = str(payload.email).strip().lower()
+        conflict = db.query(User).filter(User.email == new_email, User.id != target_user.id).first()
+        if conflict:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An account or member with email '{new_email}' already exists.",
+            )
+        target_user.email = new_email
+        if old_email != new_email and not is_guest_email(old_email):
+            stale_invs = (
+                db.query(Invitation)
+                .filter(
+                    Invitation.group_id == group_id,
+                    Invitation.invited_email == old_email,
+                    Invitation.status == "pending",
+                )
+                .all()
+            )
+            for inv in stale_invs:
+                inv.status = "revoked"
+        existing_inv = (
+            db.query(Invitation)
+            .filter(
+                Invitation.group_id == group_id,
+                Invitation.invited_email == new_email,
+                Invitation.status == "pending",
+            )
+            .first()
+        )
+        if not existing_inv:
+            _create_email_invitation(
+                db,
+                group=group,
+                inviter=user,
+                target_email=new_email,
+                target_user=None,
+            )
+
+    log_activity(
+        db,
+        group_id=group.id,
+        actor_id=user.id,
+        event_type="member_updated",
+        summary=f"{user.full_name} updated guest member details for '{target_user.full_name}'.",
+        entity_type="member",
+        entity_id=target_user.id,
+    )
+    db.commit()
+    return _serialize_group(db, group, user.id, include_details=True)
+
+
+@router.get("/{group_id}/members/{member_user_id}/impact", dependencies=[Depends(require_scope("read"))])
+def get_member_impact(
+    group_id: int,
+    member_user_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Inspect a member's expenses, settlements, and unsettled balances before removing them."""
+    require_group_membership(db, group_id, user.id)
+    target_membership = (
+        db.query(GroupMember)
+        .filter(GroupMember.group_id == group_id, GroupMember.user_id == member_user_id)
+        .first()
+    )
+    if not target_membership:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found in group.")
+    impact = _build_member_impact(db, group_id, member_user_id)
+    target_user = db.query(User).filter(User.id == member_user_id).first()
+    impact["full_name"] = target_user.full_name if target_user else f"User {member_user_id}"
+    impact["email"] = target_user.email if target_user else ""
+    impact["role"] = target_membership.role
+    return impact
+
+
+@router.post("/{group_id}/members/{member_user_id}/reassign-and-remove", dependencies=[Depends(require_scope("write"))])
+def reassign_and_remove_member(
+    group_id: int,
+    member_user_id: int,
+    payload: ReassignMemberRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Transfer all of a member's expenses, split shares, and settlements to another member, then optionally remove them."""
+    group, _actor = require_group_admin(db, group_id, user.id)
+    target_user_id = payload.target_user_id
+
+    if target_user_id == member_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a different member to reassign bills to.",
+        )
+
+    source_membership = (
+        db.query(GroupMember)
+        .filter(GroupMember.group_id == group_id, GroupMember.user_id == member_user_id)
+        .first()
+    )
+    if not source_membership:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member to reassign was not found in group.")
+    if source_membership.role == "owner" and payload.remove_after:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The group owner cannot be removed. Delete the group instead.",
+        )
+
+    dest_membership = (
+        db.query(GroupMember)
+        .filter(GroupMember.group_id == group_id, GroupMember.user_id == target_user_id)
+        .first()
+    )
+    if not dest_membership:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target member must already belong to this group.",
+        )
+
+    source_user = db.query(User).filter(User.id == member_user_id).first()
+    dest_user = db.query(User).filter(User.id == target_user_id).first()
+    source_name = source_user.full_name if source_user else f"User {member_user_id}"
+    dest_name = dest_user.full_name if dest_user else f"User {target_user_id}"
+
+    # 1. Guard against completed settlements directly between source and destination
+    stl_rows = db.query(Settlement).filter(Settlement.group_id == group_id).all()
+    for s in stl_rows:
+        is_pair = {s.from_user_id, s.to_user_id} == {member_user_id, target_user_id}
+        if is_pair and s.status == "completed":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Cannot reassign directly to {dest_name} because a completed settlement already exists "
+                    f"between {source_name} and {dest_name}. Choose another member or settle the remaining balance first."
+                ),
+            )
+
+    # 2. Reassign settlements (cancel pending self-pair settlements)
+    reassigned_settlements = 0
+    for s in stl_rows:
+        is_pair = {s.from_user_id, s.to_user_id} == {member_user_id, target_user_id}
+        if is_pair:
+            if s.status == "pending":
+                s.status = "cancelled"
+                s.cancelled_at = datetime.now(timezone.utc)
+            continue
+        changed = False
+        if s.from_user_id == member_user_id:
+            s.from_user_id = target_user_id
+            changed = True
+        if s.to_user_id == member_user_id:
+            s.to_user_id = target_user_id
+            changed = True
+        if changed:
+            reassigned_settlements += 1
+
+    # 3. Reassign expenses (payer, allocations merged cleanly, participants deduplicated)
+    exp_rows = (
+        db.query(Expense)
+        .options(selectinload(Expense.allocations), selectinload(Expense.participants))
+        .filter(Expense.group_id == group_id)
+        .all()
+    )
+    reassigned_expenses = 0
+    for e in exp_rows:
+        touched = False
+        if e.paid_by_id == member_user_id:
+            e.paid_by_id = target_user_id
+            touched = True
+
+        src_alloc = next((a for a in e.allocations if a.user_id == member_user_id), None)
+        if src_alloc:
+            dst_alloc = next((a for a in e.allocations if a.user_id == target_user_id), None)
+            if dst_alloc:
+                dst_alloc.share_minor += src_alloc.share_minor
+                if src_alloc.label and dst_alloc.label:
+                    dst_alloc.label = f"{dst_alloc.label} + {src_alloc.label}"[:120]
+                elif src_alloc.label:
+                    dst_alloc.label = src_alloc.label[:120]
+                if e.split_method in ("exact", "custom"):
+                    dst_alloc.input_value = from_minor_units(dst_alloc.share_minor, e.currency)
+                db.delete(src_alloc)
+            else:
+                src_alloc.user_id = target_user_id
+            touched = True
+
+        src_part = next((p for p in e.participants if p.user_id == member_user_id), None)
+        if src_part:
+            dst_part = next((p for p in e.participants if p.user_id == target_user_id), None)
+            if dst_part:
+                db.delete(src_part)
+            else:
+                src_part.user_id = target_user_id
+            touched = True
+
+        if touched:
+            reassigned_expenses += 1
+
+    db.flush()
+
+    if payload.remove_after:
+        db.delete(source_membership)
+        if source_user and not is_guest_email(source_user.email):
+            pending_invs = (
+                db.query(Invitation)
+                .filter(
+                    Invitation.group_id == group_id,
+                    Invitation.invited_email == source_user.email.lower(),
+                    Invitation.status == "pending",
+                )
+                .all()
+            )
+            for inv in pending_invs:
+                inv.status = "revoked"
+
+    log_activity(
+        db,
+        group_id=group.id,
+        actor_id=user.id,
+        event_type="member_reassigned_and_removed" if payload.remove_after else "member_reassigned",
+        summary=(
+            f"{user.full_name} reassigned {reassigned_expenses} expense(s)"
+            + (f" and {reassigned_settlements} settlement(s)" if reassigned_settlements else "")
+            + f" from {source_name} to {dest_name}"
+            + (f" and removed {source_name} from '{group.name}'." if payload.remove_after else ".")
+        ),
+        entity_type="member",
+        entity_id=member_user_id,
+    )
+    db.commit()
+
+    result = _serialize_group(db, group, user.id, include_details=True)
+    result["message"] = (
+        f"Reassigned {reassigned_expenses} expense(s) from {source_name} to {dest_name}"
+        + (f" and removed {source_name}." if payload.remove_after else ".")
+    )
+    result["reassigned_expenses"] = reassigned_expenses
+    result["reassigned_settlements"] = reassigned_settlements
     return result
 
 
@@ -807,35 +1358,32 @@ def remove_member(
             detail="Only group owners or admins can remove other members.",
         )
 
-    # Check if member has non-zero balance in any currency before removal
-    exp_rows = db.query(Expense).filter(Expense.group_id == group_id).all()
-    stl_rows = db.query(Settlement).filter(Settlement.group_id == group_id).all()
-    all_mids = [m.user_id for m in db.query(GroupMember).filter(GroupMember.group_id == group_id).all()]
-    balances = compute_currency_balances(
-        all_mids,
-        [
-            LedgerExpense(e.id, e.currency, e.amount_minor, e.paid_by_id, [(a.user_id, a.share_minor) for a in e.allocations])
-            for e in exp_rows
-        ],
-        [
-            LedgerSettlement(s.id, s.currency, s.from_user_id, s.to_user_id, s.amount_minor, s.status)
-            for s in stl_rows
-        ],
-    )
-    unsettled = [
-        cur
-        for cur, rows in balances.items()
-        if any(r.user_id == member_user_id and r.net_balance_minor != 0 for r in rows)
-    ]
-    if unsettled:
+    impact = _build_member_impact(db, group_id, member_user_id)
+    if impact["has_unsettled_balance"]:
+        unsettled = [row["currency"] for row in impact["unsettled_currencies"]]
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot remove member with unsettled balance(s) in: {', '.join(unsettled)}. Settle first.",
+            detail=(
+                f"Cannot remove member with unsettled balance(s) in: {', '.join(unsettled)}. "
+                "Either reassign their bills to another member or settle/clear the balance first."
+            ),
         )
 
     target_user = db.query(User).filter(User.id == member_user_id).first()
     target_name = target_user.full_name if target_user else f"User {member_user_id}"
     db.delete(target_membership)
+    if target_user and not is_guest_email(target_user.email):
+        pending_invs = (
+            db.query(Invitation)
+            .filter(
+                Invitation.group_id == group_id,
+                Invitation.invited_email == target_user.email.lower(),
+                Invitation.status == "pending",
+            )
+            .all()
+        )
+        for inv in pending_invs:
+            inv.status = "revoked"
     log_activity(
         db,
         group_id=group.id,

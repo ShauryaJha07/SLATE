@@ -142,6 +142,10 @@ export const api = {
   updateGroup: (id, payload) => apiRequest(`/api/groups/${id}`, { method: 'PUT', body: payload }),
   deleteGroup: (id) => apiRequest(`/api/groups/${id}`, { method: 'DELETE' }),
   addMember: (groupId, payload) => apiRequest(`/api/groups/${groupId}/members`, { method: 'POST', body: payload }),
+  updateMember: (groupId, userId, payload) => apiRequest(`/api/groups/${groupId}/members/${userId}`, { method: 'PATCH', body: payload }),
+  getMemberImpact: (groupId, userId) => apiRequest(`/api/groups/${groupId}/members/${userId}/impact`),
+  reassignAndRemoveMember: (groupId, userId, payload) =>
+    apiRequest(`/api/groups/${groupId}/members/${userId}/reassign-and-remove`, { method: 'POST', body: payload }),
   removeMember: (groupId, userId) => apiRequest(`/api/groups/${groupId}/members/${userId}`, { method: 'DELETE' }),
   createInvitation: (groupId, payload) => apiRequest(`/api/groups/${groupId}/invitations`, { method: 'POST', body: payload }),
   revokeInvitation: (groupId, invId) => apiRequest(`/api/groups/${groupId}/invitations/${invId}`, { method: 'DELETE' }),

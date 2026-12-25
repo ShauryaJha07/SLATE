@@ -15,9 +15,11 @@ from app.schemas.api import AiAssistantRequest, ParseExpenseRequest
 from app.services.ai_service import (
     AiServiceError,
     ask_slate_ai,
+    parse_expense_deterministic,
     parse_expense_text_with_ai,
     scan_receipt_with_ai,
 )
+from app.services.guests import is_guest_email
 
 ALLOWED_RECEIPT_MIME_TYPES = {
     "image/jpeg",
@@ -163,7 +165,14 @@ def parse_expense(
     ]
     users_rows = db.query(User).filter(User.id.in_(member_ids)).all() if member_ids else []
     members_ctx = [
-        {"id": u.id, "full_name": u.full_name, "username": getattr(u, "username", None)}
+        {
+            "id": u.id,
+            "full_name": u.full_name,
+            "username": getattr(u, "username", None),
+            "email": u.email if not is_guest_email(u.email) else None,
+            "email_prefix": u.email.split("@", 1)[0] if not is_guest_email(u.email) else None,
+            "is_unregistered": bool(getattr(u, "is_placeholder", False)),
+        }
         for u in users_rows
     ]
 
@@ -175,4 +184,15 @@ def parse_expense(
             members=members_ctx,
         )
     except AiServiceError as exc:
+        # Gracefully fall back to the deterministic local parser when Gemini is unavailable/rate-limited/times out
+        if exc.status_code in (429, 502, 503, 504):
+            try:
+                return parse_expense_deterministic(
+                    payload.text,
+                    current_user_id=user.id,
+                    default_currency=group.default_currency,
+                    members=members_ctx,
+                )
+            except AiServiceError:
+                pass
         return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})

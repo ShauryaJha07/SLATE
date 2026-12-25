@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Plus,
@@ -31,6 +31,7 @@ import { CHART_COLORS } from '../lib/constants';
 import { formatCurrency, formatDate, formatRelativeTime, getCurrencyMinorUnits, getInitials } from '../lib/format';
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const toast = useToast();
   const [selectedCurrency, setSelectedCurrency] = useState(null);
@@ -559,7 +560,15 @@ export default function DashboardPage() {
       <GroupModal
         open={showGroupModal}
         onClose={() => setShowGroupModal(false)}
-        onSaved={() => loadData(selectedCurrency)}
+        onSaved={(created) => {
+          if (created?.id) {
+            navigate(`/groups/${created.id}`, {
+              state: created.invite_links?.length ? { inviteLinks: created.invite_links } : undefined,
+            });
+          } else {
+            loadData(selectedCurrency);
+          }
+        }}
       />
       <ExpenseModal
         open={showExpenseModal}
@@ -568,6 +577,7 @@ export default function DashboardPage() {
           setEditingExpense(null);
         }}
         onSaved={() => loadData(selectedCurrency)}
+        onGroupUpdated={() => loadData(selectedCurrency)}
         groups={groups}
         initialExpense={editingExpense}
       />

@@ -35,6 +35,7 @@ def get_group_balances(
             "id": u.id,
             "full_name": u.full_name,
             "email": u.email,
+            "is_placeholder": bool(getattr(u, "is_placeholder", False)),
             "avatar_url": u.avatar_url,
             "upi_id": getattr(u, "upi_id", None),
         }

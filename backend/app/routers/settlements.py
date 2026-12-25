@@ -53,6 +53,7 @@ def _serialize_settlement(db: Session, stl: Settlement, user_cache: dict[int, Us
             "id": uid,
             "full_name": u.full_name if u else f"User {uid}",
             "email": u.email if u else "",
+            "is_placeholder": bool(getattr(u, "is_placeholder", False)) if u else False,
             "avatar_url": u.avatar_url if u else None,
         }
 

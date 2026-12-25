@@ -6,7 +6,7 @@ from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.entities import ActivityLog, GroupMember, Notification, UserPreference
+from app.models.entities import ActivityLog, GroupMember, Notification, User, UserPreference
 
 
 def log_activity(
@@ -46,6 +46,15 @@ def notify_users(
     preference_flag: Optional[str] = None,
 ) -> None:
     targets = {uid for uid in user_ids if uid != exclude_user_id}
+    if not targets:
+        return
+
+    # Skip placeholder/unregistered members so we do not queue notifications for unclaimed accounts.
+    placeholder_ids = {
+        r[0]
+        for r in db.query(User.id).filter(User.id.in_(targets), User.is_placeholder.is_(True)).all()
+    }
+    targets -= placeholder_ids
     if not targets:
         return
 

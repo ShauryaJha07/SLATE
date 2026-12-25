@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.core.deps import require_jwt_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database import get_db
-from app.models.entities import Invitation, Notification, User, UserPreference
+from app.models.entities import Group, GroupMember, Invitation, Notification, User, UserPreference
 from app.schemas.api import (
     AuthResponse,
     ChangePasswordRequest,
@@ -57,6 +57,7 @@ def serialize_user(user: User) -> UserOut:
         upi_id=getattr(user, "upi_id", None),
         auth_provider=getattr(user, "auth_provider", "email") or "email",
         email_verified=bool(getattr(user, "email_verified", False)),
+        is_placeholder=bool(getattr(user, "is_placeholder", False)),
         is_active=user.is_active,
         created_at=user.created_at,
         preferences=prefs_out,
@@ -100,6 +101,39 @@ def auth_providers():
     }
 
 
+def _claim_placeholder_memberships(db: Session, user: User) -> None:
+    """When an unregistered member claims their email, accept matching invites and notify them."""
+    now = datetime.now(timezone.utc)
+    pending_invites = (
+        db.query(Invitation)
+        .filter(Invitation.invited_email == user.email.lower(), Invitation.status == "pending")
+        .all()
+    )
+    for inv in pending_invites:
+        inv.status = "accepted"
+        inv.accepted_at = now
+        if inv.use_count < inv.max_uses:
+            inv.use_count += 1
+
+    memberships = db.query(GroupMember).filter(GroupMember.user_id == user.id).all()
+    if memberships:
+        gids = [m.group_id for m in memberships]
+        groups_map = {g.id: g.name for g in db.query(Group).filter(Group.id.in_(gids)).all()}
+        for gid in gids:
+            gname = groups_map.get(gid, "a group")
+            db.add(
+                Notification(
+                    user_id=user.id,
+                    group_id=gid,
+                    type="invitation",
+                    title=f"Linked to {gname}",
+                    message=f"Your email was already added to '{gname}'. All your shared expenses and balances are now ready.",
+                    link=f"/groups/{gid}",
+                    is_read=False,
+                )
+            )
+
+
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     """Register a new SLATE account and return an access JWT."""
@@ -116,7 +150,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
     email_norm = payload.email.strip().lower()
     existing = db.query(User).filter(User.email == email_norm).first()
-    if existing:
+    if existing and not getattr(existing, "is_placeholder", False):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email address already exists.",
@@ -127,7 +161,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             username = normalize_username(payload.username)
         except UsernameValidationError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        if not is_username_available(db, username):
+        if not is_username_available(db, username, exclude_user_id=existing.id if existing else None):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Username '@{username}' is already taken. Please choose another.",
@@ -135,29 +169,53 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     else:
         username = generate_unique_username(db, email_norm)
 
-    user = User(
-        full_name=payload.full_name.strip(),
-        username=username,
-        email=email_norm,
-        password_hash=hash_password(payload.password),
-        country=payload.country.upper(),
-        preferred_currency=currency,
-        is_active=True,
-        token_version=1,
-    )
-    db.add(user)
-    db.flush()
+    if existing and getattr(existing, "is_placeholder", False):
+        user = existing
+        user.full_name = payload.full_name.strip()
+        user.username = username
+        user.password_hash = hash_password(payload.password)
+        user.country = payload.country.upper()
+        user.preferred_currency = currency
+        user.auth_provider = "email"
+        user.is_placeholder = False
+        user.is_active = True
+        user.token_version = 1
+        db.flush()
+        if not user.preferences:
+            db.add(
+                UserPreference(
+                    user_id=user.id,
+                    timezone=payload.timezone.strip() or "UTC",
+                    language="en",
+                    theme="system",
+                )
+            )
+        _claim_placeholder_memberships(db, user)
+    else:
+        user = User(
+            full_name=payload.full_name.strip(),
+            username=username,
+            email=email_norm,
+            password_hash=hash_password(payload.password),
+            country=payload.country.upper(),
+            preferred_currency=currency,
+            is_placeholder=False,
+            is_active=True,
+            token_version=1,
+        )
+        db.add(user)
+        db.flush()
 
-    prefs = UserPreference(
-        user_id=user.id,
-        timezone=payload.timezone.strip() or "UTC",
-        language="en",
-        theme="system",
-    )
-    db.add(prefs)
+        prefs = UserPreference(
+            user_id=user.id,
+            timezone=payload.timezone.strip() or "UTC",
+            language="en",
+            theme="system",
+        )
+        db.add(prefs)
 
-    # Notify user if there are pending, non-expired invitations addressed to their email
-    _notify_pending_email_invitations(db, user)
+        # Notify user if there are pending, non-expired invitations addressed to their email
+        _notify_pending_email_invitations(db, user)
 
     db.commit()
     db.refresh(user)
@@ -171,6 +229,11 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate with email and password and receive a JWT access token."""
     email_norm = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email_norm).first()
+    if user and getattr(user, "is_placeholder", False):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This email was added to a group before registering. Create an account or continue with Google to claim your expenses.",
+        )
     if not user or not verify_password(payload.password, user.password_hash):
         if user and getattr(user, "auth_provider", "email") == "google":
             raise HTTPException(
@@ -295,21 +358,40 @@ def login_with_google(payload: GoogleAuthRequest, db: Session = Depends(get_db))
         user = db.query(User).filter(User.email == email_norm).first()
 
     if user:
-        if not user.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="This account has been deactivated.",
-            )
-        # Safely link existing verified email account to Google identity
-        if not user.google_sub:
+        if getattr(user, "is_placeholder", False):
+            user.full_name = full_name
             user.google_sub = google_sub
-        if not user.username:
-            user.username = generate_unique_username(db, email_norm)
-        user.email_verified = True
-        if not user.avatar_url and picture_url:
-            user.avatar_url = picture_url
-        db.commit()
-        db.refresh(user)
+            user.auth_provider = "google"
+            user.email_verified = True
+            user.is_placeholder = False
+            user.is_active = True
+            if not user.username:
+                user.username = generate_unique_username(db, email_norm)
+            if not user.avatar_url and picture_url:
+                user.avatar_url = picture_url
+            db.flush()
+            if not user.preferences:
+                tz = (payload.timezone or "UTC").strip()[:64] or "UTC"
+                db.add(UserPreference(user_id=user.id, timezone=tz, language="en", theme="system"))
+            _claim_placeholder_memberships(db, user)
+            db.commit()
+            db.refresh(user)
+        else:
+            if not user.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This account has been deactivated.",
+                )
+            # Safely link existing verified email account to Google identity
+            if not user.google_sub:
+                user.google_sub = google_sub
+            if not user.username:
+                user.username = generate_unique_username(db, email_norm)
+            user.email_verified = True
+            if not user.avatar_url and picture_url:
+                user.avatar_url = picture_url
+            db.commit()
+            db.refresh(user)
     else:
         country = (payload.country or "IN").strip().upper()[:2]
         raw_currency = (payload.preferred_currency or "INR").strip().upper()

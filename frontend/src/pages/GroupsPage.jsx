@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Search, Users } from 'lucide-react';
 import Layout from '../components/Layout';
 import EmptyState from '../components/EmptyState';
@@ -11,6 +11,7 @@ import { GROUP_CATEGORIES } from '../lib/constants';
 import { formatCurrency } from '../lib/format';
 
 export default function GroupsPage() {
+  const navigate = useNavigate();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -159,7 +160,15 @@ export default function GroupsPage() {
       <GroupModal
         open={showCreate}
         onClose={() => setShowCreate(false)}
-        onSaved={loadGroups}
+        onSaved={(created) => {
+          if (created?.id) {
+            navigate(`/groups/${created.id}`, {
+              state: created.invite_links?.length ? { inviteLinks: created.invite_links } : undefined,
+            });
+          } else {
+            loadGroups();
+          }
+        }}
       />
     </Layout>
   );
