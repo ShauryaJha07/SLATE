@@ -579,7 +579,10 @@ export default function GroupDetailPage() {
                               {mb.user?.full_name}
                             </p>
                             {mb.user?.is_placeholder && (
-                              <StatusBadge status="unregistered" label="Unregistered" />
+                              <StatusBadge
+                                status={mb.user.email?.endsWith('@guest.slate.local') ? 'guest' : 'unregistered'}
+                                label={mb.user.email?.endsWith('@guest.slate.local') ? 'Guest' : 'Unregistered'}
+                              />
                             )}
                           </div>
                           {mb.user?.email && !mb.user.email.endsWith('@guest.slate.local') && (
