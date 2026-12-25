@@ -1208,3 +1208,285 @@ def parse_expense_text_with_ai(
         "model": model,
         "used_fallback": False,
     }
+
+
+VALID_PAYMENT_METHODS = (
+    "Bank Transfer",
+    "UPI",
+    "Cash",
+    "Wire Transfer",
+    "Debit / Credit Card",
+    "Digital Wallet",
+    "Other",
+)
+
+
+def _guess_payment_method(text: str, currency: str) -> str:
+    low = (text or "").lower()
+    if any(k in low for k in ("upi", "gpay", "google pay", "phonepe", "paytm", "bhim")):
+        return "UPI"
+    if any(k in low for k in ("cash", "hand")):
+        return "Cash"
+    if any(k in low for k in ("wire", "swift")):
+        return "Wire Transfer"
+    if any(k in low for k in ("card", "credit", "debit", "visa", "mastercard")):
+        return "Debit / Credit Card"
+    if any(k in low for k in ("wallet", "paypal", "venmo", "apple pay")):
+        return "Digital Wallet"
+    if any(k in low for k in ("bank", "neft", "imps", "rtgs", "transfer")):
+        return "Bank Transfer"
+    return "UPI" if currency == "INR" else "Bank Transfer"
+
+
+MAGIC_SETTLEMENT_INSTRUCTION = """You parse a short natural-language settlement payment note into strict JSON for SLATE.
+Return ONLY a valid JSON object matching:
+{
+  "from_user_id": 123,
+  "to_user_id": 456,
+  "amount": 0.00,
+  "currency": "3-letter ISO code (default to provided default_currency unless another currency like USD/EUR/$ is explicitly mentioned)",
+  "payment_method": "One of: Bank Transfer, UPI, Cash, Wire Transfer, Debit / Credit Card, Digital Wallet, Other",
+  "reference_note": "Brief optional note or null",
+  "unmatched_names": []
+}
+RULES:
+- "me", "I", "myself" always map to current_user_id.
+- "I paid Alex 200" or "Paid Alex 200" => from_user_id = current_user_id, to_user_id = Alex's id.
+- "Alex paid me 500" or "Received 500 from Alex" => from_user_id = Alex's id, to_user_id = current_user_id.
+- "Alex paid Sam 300" => from_user_id = Alex's id, to_user_id = Sam's id.
+- Match member names fuzzily against full_name, username, email, and email_prefix (including unregistered members).
+- NEVER invent user IDs. If a mentioned person is NOT in members, put their name in unmatched_names and leave the corresponding ID as null.
+- Respond ONLY with raw JSON, no markdown code fences.
+"""
+
+
+def parse_settlement_deterministic(
+    text: str,
+    *,
+    current_user_id: int,
+    default_currency: str,
+    members: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Local fallback parser for natural-language settlements like 'I paid Alex 200 via UPI'."""
+    import re
+    from app.services.money import SUPPORTED_CURRENCIES
+
+    raw = (text or "").strip()
+    currency = default_currency
+    if re.search(r"(\$|usd)", raw, re.I):
+        currency = "USD"
+    elif re.search(r"(€|eur)", raw, re.I):
+        currency = "EUR"
+    elif re.search(r"(£|gbp)", raw, re.I):
+        currency = "GBP"
+    elif re.search(r"(¥|jpy)", raw, re.I):
+        currency = "JPY"
+    elif re.search(r"(₹|\brs\.?\b|\binr\b|rupees?)", raw, re.I):
+        currency = "INR"
+    if currency not in SUPPORTED_CURRENCIES:
+        currency = default_currency
+
+    amt_match = re.search(r"(?:₹|\$|€|£|¥|\brs\.?\s*|\binr\s*)?(\d[\d,]*(?:\.\d{1,3})?)", raw, re.I)
+    if not amt_match:
+        raise AiServiceError("Could not detect an amount. Try e.g. 'Paid Alex 200 via UPI'.", status_code=400)
+    amt = float(amt_match.group(1).replace(",", ""))
+    if amt <= 0:
+        raise AiServiceError("Amount must be greater than zero.", status_code=400)
+
+    from_token: str | None = None
+    to_token: str | None = None
+
+    # Pattern 1: "X paid Y <amt>" or "X sent Y <amt>"
+    m1 = re.search(
+        r"^(@?[a-zA-Z0-9._@-]+)\s+(?:paid|sent|transferred|gave|settled)\s+(?:to\s+)?(@?[a-zA-Z0-9._@-]+)\b",
+        raw,
+        re.I,
+    )
+    # Pattern 2: "paid/sent/transferred <amt> to Y" or "paid Y <amt>"
+    m2 = re.search(r"\b(?:paid|sent|transferred|gave)\s+(?:₹|\$|€|£|¥|\brs\.?\s*|\binr\s*)?\d[\d,]*(?:\.\d{1,3})?\s+(?:to)\s+(@?[a-zA-Z0-9._@-]+)", raw, re.I)
+    # Pattern 3: "received <amt> from X" or "got <amt> from X"
+    m3 = re.search(r"\b(?:received|got|collected)\b.+?\bfrom\s+(@?[a-zA-Z0-9._@-]+)", raw, re.I)
+    # Pattern 4: "settled <amt> with X" / "paid to X"
+    m4 = re.search(r"\b(?:to|with)\s+(@?[a-zA-Z0-9._@-]+)", raw, re.I)
+    # Pattern 5: "from X"
+    m5 = re.search(r"\bfrom\s+(@?[a-zA-Z0-9._@-]+)", raw, re.I)
+
+    if m3:
+        from_token = m3.group(1)
+        to_token = "me"
+    elif m1 and not m1.group(2).isdigit():
+        candidate_from = m1.group(1)
+        candidate_to = m1.group(2)
+        if candidate_from.lower() in ("paid", "sent", "transferred", "settled", "gave"):
+            from_token = "me"
+            to_token = candidate_to
+        elif candidate_to.lower() in ("rs", "inr", "usd", "eur", "gbp", "jpy", "rupees"):
+            from_token = candidate_from
+            to_token = m4.group(1) if m4 else "me"
+        else:
+            from_token = candidate_from
+            to_token = candidate_to
+    elif m2:
+        from_token = "me"
+        to_token = m2.group(1)
+    elif m5:
+        from_token = m5.group(1)
+        to_token = "me"
+    elif re.match(r"^(?:paid|sent|transferred|gave|settled)\s+(@?[a-zA-Z][a-zA-Z0-9._@-]*)\b", raw, re.I):
+        lead = re.match(r"^(?:paid|sent|transferred|gave|settled)\s+(@?[a-zA-Z][a-zA-Z0-9._@-]*)\b", raw, re.I)
+        if lead:
+            from_token = "me"
+            to_token = lead.group(1)
+    elif m4:
+        from_token = "me"
+        to_token = m4.group(1)
+
+    unmatched: list[str] = []
+
+    def _resolve_party(tok: str | None) -> int | None:
+        if not tok:
+            return None
+        cleaned = tok.strip().strip(",.;:!?()[]{}\"'")
+        if cleaned.lower() in ("me", "i", "myself"):
+            return current_user_id
+        if cleaned.lower() in _NON_PERSON_STOPWORDS or cleaned.isdigit():
+            return None
+        mid = _match_name_to_member(cleaned, members, current_user_id)
+        if mid is None and cleaned.lower() not in [u.lower() for u in unmatched]:
+            unmatched.append(cleaned if any(c.isupper() for c in cleaned) else cleaned.title())
+        return mid
+
+    from_id = _resolve_party(from_token) if from_token else current_user_id
+    to_id = _resolve_party(to_token) if to_token else None
+
+    if to_id is None and not unmatched and len(members) == 2:
+        other = next((int(m["id"]) for m in members if int(m["id"]) != from_id), None)
+        to_id = other
+
+    payment_method = _guess_payment_method(raw, currency)
+    return {
+        "from_user_id": from_id,
+        "to_user_id": to_id,
+        "amount": _format_currency_amount(amt, currency),
+        "currency": currency,
+        "payment_method": payment_method,
+        "reference_note": raw[:240],
+        "unmatched_names": unmatched,
+        "model": "smart-parser",
+        "used_fallback": True,
+    }
+
+
+def parse_settlement_text_with_ai(
+    text: str,
+    *,
+    current_user_id: int,
+    default_currency: str,
+    members: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Parse a one-line natural-language settlement payment via Gemini."""
+    from app.services.money import SUPPORTED_CURRENCIES
+
+    settings = get_settings()
+    api_key = settings.resolved_gemini_api_key()
+    if not api_key:
+        raise AiServiceError(
+            "AI settlement parser is not configured (missing GEMINI_API_KEY on backend).",
+            status_code=503,
+        )
+
+    model = settings.gemini_model.strip() or "gemini-3.5-flash-lite"
+
+    try:
+        from google import genai
+        from google.genai import errors as genai_errors
+        from google.genai import types as genai_types
+    except ImportError as exc:
+        raise AiServiceError("google-genai SDK is not installed on the backend.", status_code=503) from exc
+
+    valid_ids = {int(m["id"]) for m in members}
+    prompt = json.dumps(
+        {
+            "current_user_id": current_user_id,
+            "default_currency": default_currency,
+            "members": members,
+            "settlement_text": text.strip(),
+        },
+        separators=(",", ":"),
+    )
+
+    try:
+        client = _get_gemini_client(
+            api_key,
+            int(min(settings.gemini_timeout_seconds, 18.0) * 1000),
+            genai,
+            genai_types,
+        )
+        response = _generate_content_with_retry(
+            client,
+            model=model,
+            contents=[genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=prompt)])],
+            config=genai_types.GenerateContentConfig(
+                system_instruction=MAGIC_SETTLEMENT_INSTRUCTION,
+                temperature=0.1,
+                max_output_tokens=384,
+                response_mime_type="application/json",
+            ),
+            api_error_cls=genai_errors.APIError,
+        )
+        raw_text = (response.text or "").strip()
+        if not raw_text:
+            raise ValueError("Empty response")
+        parsed = json.loads(_strip_json_fences(raw_text))
+    except genai_errors.APIError as exc:
+        raise _translate_gemini_error(exc, model) from exc
+    except json.JSONDecodeError as exc:
+        raise AiServiceError("Could not understand that payment note. Try e.g. 'Paid Alex 200 via UPI'.", status_code=400) from exc
+    except AiServiceError:
+        raise
+    except TimeoutError as exc:
+        raise AiServiceError("AI parser timed out. Please try again shortly.", status_code=504) from exc
+    except Exception as exc:
+        raise AiServiceError(f"AI settlement parser failed ({exc.__class__.__name__}).", status_code=502) from exc
+
+    try:
+        amt = float(parsed.get("amount") or 0)
+    except (TypeError, ValueError):
+        amt = 0.0
+    if amt <= 0:
+        raise AiServiceError("Could not detect a valid amount. Try e.g. 'Paid Alex 200 via UPI'.", status_code=400)
+
+    raw_cur = str(parsed.get("currency") or default_currency).strip().upper()
+    currency = raw_cur if raw_cur in SUPPORTED_CURRENCIES else default_currency
+
+    from_raw = _safe_int_id(parsed.get("from_user_id"))
+    to_raw = _safe_int_id(parsed.get("to_user_id"))
+    from_id = from_raw if from_raw in valid_ids else None
+    to_id = to_raw if to_raw in valid_ids else None
+
+    raw_unmatched = list(parsed.get("unmatched_names") or [])
+    unmatched_names, rescued = _clean_unmatched_names(raw_unmatched, members, current_user_id)
+    for rid in rescued:
+        if rid in valid_ids:
+            if from_id is None and rid != to_id:
+                from_id = rid
+            elif to_id is None and rid != from_id:
+                to_id = rid
+
+    if from_id is None and not unmatched_names:
+        from_id = current_user_id
+
+    raw_method = str(parsed.get("payment_method") or "").strip()
+    payment_method = raw_method if raw_method in VALID_PAYMENT_METHODS else _guess_payment_method(text, currency)
+
+    return {
+        "from_user_id": from_id,
+        "to_user_id": to_id,
+        "amount": _format_currency_amount(amt, currency),
+        "currency": currency,
+        "payment_method": payment_method,
+        "reference_note": str(parsed.get("reference_note") or "").strip()[:240] or text.strip()[:240],
+        "unmatched_names": unmatched_names,
+        "model": model,
+        "used_fallback": False,
+    }

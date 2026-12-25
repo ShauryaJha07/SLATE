@@ -11,12 +11,14 @@ from app.core.image_validation import detect_image_format
 from app.core.rate_limit import rate_limiter
 from app.database import get_db
 from app.models.entities import GroupMember, User
-from app.schemas.api import AiAssistantRequest, ParseExpenseRequest
+from app.schemas.api import AiAssistantRequest, ParseExpenseRequest, ParseSettlementRequest
 from app.services.ai_service import (
     AiServiceError,
     ask_slate_ai,
     parse_expense_deterministic,
     parse_expense_text_with_ai,
+    parse_settlement_deterministic,
+    parse_settlement_text_with_ai,
     scan_receipt_with_ai,
 )
 from app.services.guests import is_guest_email
@@ -188,6 +190,62 @@ def parse_expense(
         if exc.status_code in (429, 502, 503, 504):
             try:
                 return parse_expense_deterministic(
+                    payload.text,
+                    current_user_id=user.id,
+                    default_currency=group.default_currency,
+                    members=members_ctx,
+                )
+            except AiServiceError:
+                pass
+        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+@router.post("/parse-settlement", dependencies=[Depends(require_scope("ai"))])
+def parse_settlement(
+    payload: ParseSettlementRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Parse a one-line natural-language settlement payment note into structured fields."""
+    settings = get_settings()
+    allowed, _remaining, retry_after = rate_limiter.check(
+        f"ai:{user.id}", settings.ai_rate_limit_per_minute
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="SLATE AI rate limit exceeded. Please wait a minute before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    group, _membership = require_group_membership(db, payload.group_id, user.id)
+    member_ids = [
+        r[0] for r in db.query(GroupMember.user_id).filter(GroupMember.group_id == group.id).all()
+    ]
+    users_rows = db.query(User).filter(User.id.in_(member_ids)).all() if member_ids else []
+    members_ctx = [
+        {
+            "id": u.id,
+            "full_name": u.full_name,
+            "username": getattr(u, "username", None),
+            "email": u.email if not is_guest_email(u.email) else None,
+            "email_prefix": u.email.split("@", 1)[0] if not is_guest_email(u.email) else None,
+            "is_unregistered": bool(getattr(u, "is_placeholder", False)),
+        }
+        for u in users_rows
+    ]
+
+    try:
+        return parse_settlement_text_with_ai(
+            payload.text,
+            current_user_id=user.id,
+            default_currency=group.default_currency,
+            members=members_ctx,
+        )
+    except AiServiceError as exc:
+        if exc.status_code in (429, 502, 503, 504):
+            try:
+                return parse_settlement_deterministic(
                     payload.text,
                     current_user_id=user.id,
                     default_currency=group.default_currency,

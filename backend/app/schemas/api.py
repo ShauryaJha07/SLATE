@@ -324,3 +324,8 @@ class AiAssistantRequest(BaseModel):
 class ParseExpenseRequest(BaseModel):
     group_id: int
     text: str = Field(min_length=2, max_length=400)
+
+
+class ParseSettlementRequest(BaseModel):
+    group_id: int
+    text: str = Field(min_length=2, max_length=400)

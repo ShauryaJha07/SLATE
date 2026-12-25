@@ -207,6 +207,8 @@ export const api = {
   },
   parseExpense: (groupId, text) =>
     apiRequest('/api/ai/parse-expense', { method: 'POST', body: { group_id: Number(groupId), text } }),
+  parseSettlement: (groupId, text) =>
+    apiRequest('/api/ai/parse-settlement', { method: 'POST', body: { group_id: Number(groupId), text } }),
 
   // API Keys
   listApiKeys: () => apiRequest('/api/api-keys'),
