@@ -1,16 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
   FileDown,
   Link2,
+  Mic,
+  MicOff,
+  MoreHorizontal,
   Pencil,
-  Plus,
   QrCode,
   Receipt,
   Scale,
@@ -29,14 +32,26 @@ import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import GroupModal from '../components/GroupModal';
 import ExpenseModal from '../components/ExpenseModal';
+import ExpenseDetailDrawer from '../components/ExpenseDetailDrawer';
 import RemoveMemberModal from '../components/RemoveMemberModal';
 import SettlementModal from '../components/SettlementModal';
 import UpiPaymentModal from '../components/UpiPaymentModal';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import { formatCurrency, formatDate, formatDateTime, formatRelativeTime } from '../lib/format';
 import { buildWhatsAppSummary, printGroupStatement } from '../lib/printStatement';
+
+const SETTLEMENT_INTENT_RE = /\b(received|got|collected|settled|transferred)\b|\b(?:i\s+)?paid\s+(?:@?[a-zA-Z][a-zA-Z0-9._-]*\s+)?\d|\b\d[\d,]*(?:\.\d+)?\s+(?:to|from)\s+@?[a-zA-Z]/i;
+const EXPENSE_INTENT_RE = /\b(for|between|among|split|dinner|lunch|breakfast|tea|coffee|uber|ola|cab|taxi|rent|bill|grocery|groceries|tickets?|hotel|flight)\b/i;
+
+function isLikelySettlementText(raw) {
+  const txt = (raw || '').trim();
+  if (!txt) return false;
+  if (EXPENSE_INTENT_RE.test(txt)) return false;
+  return SETTLEMENT_INTENT_RE.test(txt);
+}
 
 const TABS = [
   { id: 'expenses', label: 'Expenses', icon: Receipt },
@@ -66,14 +81,62 @@ export default function GroupDetailPage() {
   const [showDeleteGroup, setShowDeleteGroup] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
+  const [drawerExpense, setDrawerExpense] = useState(null);
   const [deletingExpense, setDeletingExpense] = useState(null);
   const [removingMember, setRemovingMember] = useState(null);
   const [showSettlementModal, setShowSettlementModal] = useState(false);
   const [settlementPrefill, setSettlementPrefill] = useState(null);
   const [upiTransfer, setUpiTransfer] = useState(null);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const moreMenuRef = useRef(null);
+
+  // Inline Smart Quick Bar state (auto-routes expense vs settlement)
+  const [quickInput, setQuickInput] = useState('');
+  const [expenseMagicSeed, setExpenseMagicSeed] = useState('');
+  const [settlementMagicSeed, setSettlementMagicSeed] = useState('');
   const [initialInviteLinks, setInitialInviteLinks] = useState(
     location.state?.inviteLinks || []
   );
+
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onClickOutside = (e) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
+        setShowMoreMenu(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setShowMoreMenu(false);
+    };
+    document.addEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showMoreMenu]);
+
+  const handleQuickLaunch = (rawText) => {
+    const trimmed = (rawText ?? quickInput).trim();
+    if (!trimmed) return;
+    setQuickInput('');
+    if (isLikelySettlementText(trimmed)) {
+      setSettlementPrefill(null);
+      setSettlementMagicSeed(trimmed);
+      setShowSettlementModal(true);
+    } else {
+      setEditingExpense(null);
+      setExpenseMagicSeed(trimmed);
+      setShowExpenseModal(true);
+    }
+  };
+
+  const quickVoice = useVoiceInput({
+    onResult: (transcript) => {
+      setQuickInput(transcript);
+      handleQuickLaunch(transcript);
+    },
+  });
 
   const [memberEmail, setMemberEmail] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
@@ -289,66 +352,93 @@ export default function GroupDetailPage() {
   return (
     <Layout
       title={group.name}
-      subtitle={`${group.category} · ${group.default_currency} · ${group.member_count} member(s)${
-        group.description ? ` — ${group.description}` : ''
-      }`}
+      subtitle={`${group.category} · ${group.default_currency} · ${group.member_count} ${
+        group.member_count === 1 ? 'member' : 'members'
+      }${group.description ? ` — ${group.description}` : ''}`}
       actions={
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Link to="/groups" className="btn-secondary px-2.5 py-1.5 text-xs">
-              <ArrowLeft className="h-3.5 w-3.5" /> Groups
-            </Link>
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          {canManage && (
             <button
               type="button"
-              onClick={() => printGroupStatement(group, expenses, balances, tz)}
-              className="btn-secondary px-2.5 py-1.5 text-xs"
-              title="Open printable PDF settlement statement"
+              onClick={() => setShowEditGroup(true)}
+              className="btn-secondary px-3 py-2 text-xs"
+              title="Edit group details and manage members"
             >
-              <FileDown className="h-3.5 w-3.5" /> PDF
+              <Pencil className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Edit</span>
             </button>
-            {canManage && (
-              <button
-                onClick={() => setShowEditGroup(true)}
-                className="btn-secondary px-2.5 py-1.5 text-xs"
-                title="Edit group details and manage members"
-              >
-                <Pencil className="h-3.5 w-3.5" /> Edit
-              </button>
-            )}
-            {isOwner && (
-              <button
-                onClick={() => setShowDeleteGroup(true)}
-                className="btn-secondary px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400"
-                title="Delete group"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Delete</span>
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSettlementPrefill(null);
+              setSettlementMagicSeed('');
+              setShowSettlementModal(true);
+            }}
+            className="btn-secondary flex-1 py-2 text-xs sm:flex-none"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" /> Settle Up
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingExpense(null);
+              setExpenseMagicSeed('');
+              setShowExpenseModal(true);
+            }}
+            className="btn-primary flex-1 py-2 text-xs sm:flex-none"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Add Expense
+          </button>
+          <div className="relative" ref={moreMenuRef}>
             <button
-              onClick={() => {
-                setSettlementPrefill(null);
-                setShowSettlementModal(true);
-              }}
-              className="btn-secondary flex-1 py-2 text-xs sm:flex-none"
+              type="button"
+              onClick={() => setShowMoreMenu((prev) => !prev)}
+              className="btn-secondary px-2.5 py-2 text-xs"
+              aria-label="More group actions"
+              aria-expanded={showMoreMenu}
             >
-              <ArrowLeftRight className="h-3.5 w-3.5" /> Settle Up
+              <MoreHorizontal className="h-4 w-4" />
             </button>
-            <button
-              onClick={() => {
-                setEditingExpense(null);
-                setShowExpenseModal(true);
-              }}
-              className="btn-primary flex-1 py-2 text-xs sm:flex-none"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> Add Expense
-            </button>
+            {showMoreMenu && (
+              <div className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-[#E5E5E2] bg-white py-1 shadow-elevated dark:border-[#2A2A2F] dark:bg-[#1A1A1D]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    printGroupStatement(group, expenses, balances, tz);
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-neutral-700 hover:bg-[#F5F5F3] dark:text-neutral-200 dark:hover:bg-[#242428]"
+                >
+                  <FileDown className="h-3.5 w-3.5" /> Export PDF Statement
+                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      setShowDeleteGroup(true);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/15"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete Group
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       }
     >
+      {/* Subtle breadcrumb back to Groups */}
+      <div className="mb-4">
+        <Link
+          to="/groups"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 transition hover:text-[#111111] dark:text-neutral-400 dark:hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> All Groups
+        </Link>
+      </div>
       {/* Shareable invite links banner shown right after creating a group with emails */}
       {initialInviteLinks.length > 0 && (
         <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-500/30 dark:bg-emerald-500/10">
@@ -517,20 +607,64 @@ export default function GroupDetailPage() {
       {/* TAB: EXPENSES */}
       {tab === 'expenses' && (
         <div className="space-y-4">
+          {/* Always-visible AI Quick Bar (expense or payment in one line) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleQuickLaunch();
+            }}
+            className="flex items-center gap-2 rounded-2xl border border-[#E5E5E2] bg-white p-2 shadow-card transition focus-within:border-[#111111] dark:border-[#2A2A2F] dark:bg-[#161618] dark:focus-within:border-[#52525B]"
+          >
+            <Sparkles className="ml-2 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <input
+              type="text"
+              value={quickInput}
+              onChange={(e) => setQuickInput(e.target.value)}
+              placeholder='Quick add: "Dinner 1200 split equally" or "Paid Alex 200 via UPI"'
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[#111111] placeholder-neutral-400 focus:outline-none dark:text-white dark:placeholder-neutral-500"
+            />
+            {quickVoice.supported && (
+              <button
+                type="button"
+                onClick={quickVoice.toggle}
+                title={quickVoice.listening ? 'Stop listening' : 'Speak expense or payment'}
+                className={`rounded-lg p-2 transition ${
+                  quickVoice.listening
+                    ? 'bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400'
+                    : 'text-neutral-400 hover:bg-[#F5F5F3] hover:text-[#111111] dark:hover:bg-[#242428] dark:hover:text-white'
+                }`}
+              >
+                {quickVoice.listening ? (
+                  <MicOff className="h-4 w-4 animate-pulse" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={!quickInput.trim()}
+              className="btn-primary shrink-0 px-3.5 py-1.5 text-xs"
+            >
+              Parse <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </form>
+
           {expenses.length === 0 ? (
             <EmptyState
               icon={Sparkles}
               title="No expenses yet"
-              description='Describe an expense in one line to parse and split it automatically.'
+              description="Type an expense in the bar above or click below to add your first shared bill."
               action={
                 <button
                   onClick={() => {
                     setEditingExpense(null);
+                    setExpenseMagicSeed('');
                     setShowExpenseModal(true);
                   }}
                   className="btn-primary"
                 >
-                  <Sparkles className="h-4 w-4" /> Add Expense with AI
+                  <Sparkles className="h-4 w-4" /> Add Expense
                 </button>
               }
             />
@@ -550,7 +684,12 @@ export default function GroupDetailPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {expenses.map((e) => (
-                      <tr key={e.id} className="transition hover:bg-slate-50/70 dark:hover:bg-navy-800/40">
+                      <tr
+                        key={e.id}
+                        onClick={() => setDrawerExpense({ ...e, group_name: e.group_name || group.name })}
+                        className="cursor-pointer transition hover:bg-slate-50/80 dark:hover:bg-navy-800/40"
+                        title="Click to view split breakdown"
+                      >
                         <td className="px-5 py-3.5">
                           <p className="font-semibold text-slate-900 dark:text-white">{e.title}</p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -581,8 +720,10 @@ export default function GroupDetailPage() {
                         <td className="px-4 py-3.5 text-right">
                           <div className="inline-flex gap-1">
                             <button
-                              onClick={() => {
+                              onClick={(ev) => {
+                                ev.stopPropagation();
                                 setEditingExpense(e);
+                                setExpenseMagicSeed('');
                                 setShowExpenseModal(true);
                               }}
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-navy-700 dark:hover:text-white"
@@ -591,7 +732,10 @@ export default function GroupDetailPage() {
                               <Pencil className="h-4 w-4" />
                             </button>
                             <button
-                              onClick={() => setDeletingExpense(e)}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                setDeletingExpense(e);
+                              }}
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
                               title="Delete expense"
                             >
@@ -709,7 +853,8 @@ export default function GroupDetailPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       {ledger.explanation?.transactions_saved > 0 && (
                         <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                          {ledger.explanation.transactions_saved} payment(s) saved
+                          {ledger.explanation.transactions_saved}{' '}
+                          {ledger.explanation.transactions_saved === 1 ? 'payment' : 'payments'} saved
                         </span>
                       )}
                       <button
@@ -791,7 +936,8 @@ export default function GroupDetailPage() {
                   {ledger.explanation?.steps?.length > 0 && (
                     <details className="mt-5 rounded-xl border border-slate-200 p-3 text-xs dark:border-slate-800">
                       <summary className="cursor-pointer font-semibold text-slate-600 dark:text-slate-300">
-                        View calculation explanation ({ledger.explanation.steps.length} step(s))
+                        View calculation explanation ({ledger.explanation.steps.length}{' '}
+                        {ledger.explanation.steps.length === 1 ? 'step' : 'steps'})
                       </summary>
                       <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-slate-500 dark:text-slate-400">
                         {ledger.explanation.steps.map((s, idx) => (
@@ -1171,6 +1317,7 @@ export default function GroupDetailPage() {
         onClose={() => {
           setShowExpenseModal(false);
           setEditingExpense(null);
+          setExpenseMagicSeed('');
         }}
         onSaved={loadAll}
         onGroupUpdated={(updated) => {
@@ -1180,6 +1327,22 @@ export default function GroupDetailPage() {
         groups={[group]}
         defaultGroupId={group.id}
         initialExpense={editingExpense}
+        initialMagicText={expenseMagicSeed}
+      />
+      <ExpenseDetailDrawer
+        expense={drawerExpense}
+        timezone={tz}
+        onClose={() => setDrawerExpense(null)}
+        onEdit={(exp) => {
+          setDrawerExpense(null);
+          setEditingExpense(exp);
+          setExpenseMagicSeed('');
+          setShowExpenseModal(true);
+        }}
+        onDelete={(exp) => {
+          setDrawerExpense(null);
+          setDeletingExpense(exp);
+        }}
       />
       <RemoveMemberModal
         open={Boolean(removingMember)}
@@ -1192,6 +1355,7 @@ export default function GroupDetailPage() {
           else loadAll();
         }}
         onSettleRequested={(prefill) => {
+          setSettlementMagicSeed('');
           setSettlementPrefill(prefill);
           setShowSettlementModal(true);
         }}
@@ -1201,10 +1365,12 @@ export default function GroupDetailPage() {
         onClose={() => {
           setShowSettlementModal(false);
           setSettlementPrefill(null);
+          setSettlementMagicSeed('');
         }}
         onSaved={loadAll}
         group={group}
         prefill={settlementPrefill}
+        initialQuickText={settlementMagicSeed}
       />
       <UpiPaymentModal
         open={Boolean(upiTransfer)}

@@ -8,7 +8,7 @@ import PendingInvitationsCard from '../components/PendingInvitationsCard';
 import StatusBadge from '../components/StatusBadge';
 import { api } from '../lib/api';
 import { GROUP_CATEGORIES } from '../lib/constants';
-import { formatCurrency } from '../lib/format';
+import { formatCurrency, getInitials } from '../lib/format';
 
 export default function GroupsPage() {
   const navigate = useNavigate();
@@ -118,10 +118,31 @@ export default function GroupsPage() {
                 </div>
 
                 <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
-                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span>
-                      {g.member_count} member(s) · {g.expense_count} expense(s)
-                    </span>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center gap-2.5">
+                      {g.members?.length > 0 && (
+                        <div className="flex -space-x-2">
+                          {g.members.slice(0, 4).map((m) => (
+                            <span
+                              key={m.user_id}
+                              title={m.full_name}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#111111] text-[9px] font-bold text-white dark:border-[#161618] dark:bg-[#E4E4E7] dark:text-[#111111]"
+                            >
+                              {getInitials(m.full_name)}
+                            </span>
+                          ))}
+                          {g.members.length > 4 && (
+                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-neutral-200 text-[9px] font-bold text-neutral-700 dark:border-[#161618] dark:bg-[#2A2A2F] dark:text-neutral-200">
+                              +{g.members.length - 4}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <span>
+                        {g.member_count} {g.member_count === 1 ? 'member' : 'members'} · {g.expense_count}{' '}
+                        {g.expense_count === 1 ? 'expense' : 'expenses'}
+                      </span>
+                    </div>
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {g.default_currency}
                     </span>

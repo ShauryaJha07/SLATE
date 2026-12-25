@@ -5,6 +5,8 @@ import {
   ArrowRight,
   CheckCircle2,
   Info,
+  Mic,
+  MicOff,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
@@ -13,6 +15,7 @@ import { CURRENCIES, PAYMENT_METHODS } from '../lib/constants';
 import { formatCurrency } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import Modal from './Modal';
 
 function memberTag(m) {
@@ -26,6 +29,7 @@ export default function SettlementModal({
   onSaved,
   group,
   prefill = null,
+  initialQuickText = '',
 }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -66,11 +70,15 @@ export default function SettlementModal({
     setPaymentMethod(prefill?.payment_method || (group.default_currency === 'INR' ? 'UPI' : 'Bank Transfer'));
     setReferenceNote(prefill?.reference_note || prefill?.reason || '');
     setMarkCompleted(true);
-    if (!prefill) {
+    const seeded = (initialQuickText || '').trim();
+    if (!prefill && seeded) {
+      setQuickText(seeded);
+      setTimeout(() => handleParse(seeded), 40);
+    } else if (!prefill) {
       setTimeout(() => inputRef.current?.focus(), 60);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, group?.id, prefill]);
+  }, [open, group?.id, prefill, initialQuickText]);
 
   const examplePrompts = useMemo(() => {
     const other = members.find((m) => m.user_id !== user?.id);
@@ -117,6 +125,13 @@ export default function SettlementModal({
       setParsing(false);
     }
   };
+
+  const voice = useVoiceInput({
+    onResult: (transcript) => {
+      setQuickText(transcript);
+      handleParse(transcript);
+    },
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -211,10 +226,31 @@ export default function SettlementModal({
         {entryMode === 'ai' && (
           <div className="space-y-4">
             <div className="rounded-2xl border border-[#E5E5E2] bg-[#F7F7F5] p-4 dark:border-[#2A2A2F] dark:bg-[#111113]">
-              <span className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#111111] dark:text-white">
-                <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                Describe the payment in one line
-              </span>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[#111111] dark:text-white">
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                  Describe the payment in one line
+                </span>
+                {voice.supported && (
+                  <button
+                    type="button"
+                    onClick={voice.toggle}
+                    title={voice.listening ? 'Stop listening' : 'Speak payment'}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      voice.listening
+                        ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
+                        : 'border-[#DCDCD8] bg-white text-[#111111] hover:bg-[#F2F2EE] dark:border-[#2E2E33] dark:bg-[#1A1A1D] dark:text-[#E4E4E7]'
+                    }`}
+                  >
+                    {voice.listening ? (
+                      <MicOff className="h-3 w-3 animate-pulse" />
+                    ) : (
+                      <Mic className="h-3 w-3" />
+                    )}
+                    {voice.listening ? 'Listening...' : 'Voice'}
+                  </button>
+                )}
+              </div>
               <textarea
                 ref={inputRef}
                 rows={2}

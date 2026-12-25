@@ -207,21 +207,23 @@ export default function GroupModal({
         });
         const emailNote =
           created.emails_sent_count > 0
-            ? ` Sent ${created.emails_sent_count} invite email(s)!`
+            ? ` Sent ${created.emails_sent_count} invite ${created.emails_sent_count === 1 ? 'email' : 'emails'}.`
             : '';
         if (created.added_unregistered_emails?.length && created.invited_emails?.length) {
           toast.success(
-            `Added ${created.added_unregistered_emails.length} unregistered email(s) for immediate splitting & sent ${created.invited_emails.length} invite(s)!${emailNote}`
+            `Added ${created.added_unregistered_emails.length} unregistered ${
+              created.added_unregistered_emails.length === 1 ? 'email' : 'emails'
+            } and invited ${created.invited_emails.length} ${
+              created.invited_emails.length === 1 ? 'user' : 'users'
+            }.${emailNote}`
           );
         } else if (created.added_unregistered_emails?.length) {
           toast.success(
-            `Group created! Added ${created.added_unregistered_emails.join(
-              ', '
-            )} immediately so you can split bills right away.${emailNote}`
+            `Group created. Added ${created.added_unregistered_emails.join(', ')}.${emailNote}`
           );
         } else if (created.invited_emails?.length) {
           toast.success(
-            `Group "${created.name}" created and invitation(s) sent! Members join after accepting.${emailNote}`
+            `Group "${created.name}" created. ${created.invited_emails.length === 1 ? 'Invitation' : 'Invitations'} sent.${emailNote}`
           );
         } else if (created.unregistered_emails?.length) {
           toast.info(

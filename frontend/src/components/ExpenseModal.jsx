@@ -5,6 +5,8 @@ import {
   ArrowRight,
   CheckCircle2,
   Mail,
+  Mic,
+  MicOff,
   ScanLine,
   SlidersHorizontal,
   Sparkles,
@@ -17,6 +19,7 @@ import { CURRENCIES, EXPENSE_CATEGORIES, SPLIT_METHODS } from '../lib/constants'
 import { formatCurrency, getCurrencyMinorUnits, getInitials } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import Modal from './Modal';
 
 function memberDisplayTag(m) {
@@ -32,6 +35,7 @@ export default function ExpenseModal({
   groups = [],
   defaultGroupId = null,
   initialExpense = null,
+  initialMagicText = '',
 }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -177,10 +181,21 @@ export default function ExpenseModal({
       });
       setAllocMap(nextMap);
 
-      setTimeout(() => magicInputRef.current?.focus(), 60);
+      const seededText = (initialMagicText || '').trim();
+      if (seededText && targetGid) {
+        setMagicText(seededText);
+        setTimeout(() => {
+          handleMagicParse(seededText, {
+            groupIdOverride: String(targetGid),
+            membersOverride: grp?.members || [],
+          });
+        }, 40);
+      } else {
+        setTimeout(() => magicInputRef.current?.focus(), 60);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialExpense?.id, defaultGroupId, user?.id]);
+  }, [open, initialExpense?.id, defaultGroupId, user?.id, initialMagicText]);
 
   // If groups load asynchronously after modal opens in create mode, initialize the first group
   useEffect(() => {
@@ -209,20 +224,22 @@ export default function ExpenseModal({
     }
   };
 
-  const handleMagicParse = async (overrideText) => {
+  const handleMagicParse = async (overrideText, opts = {}) => {
     const trimmed = (overrideText ?? magicText).trim();
+    const targetGid = opts.groupIdOverride || groupId;
+    const targetMembers = opts.membersOverride || members;
     if (!trimmed) {
       setError('Enter an expense description, e.g. "Dinner 1200 split equally".');
       return;
     }
-    if (!groupId) {
+    if (!targetGid) {
       setError('Please select a group first.');
       return;
     }
     setError('');
     setParsingMagic(true);
     try {
-      const res = await api.parseExpense(groupId, trimmed);
+      const res = await api.parseExpense(targetGid, trimmed);
       if (res.title) setTitle(res.title);
       if (res.amount) setAmount(String(res.amount));
       if (res.currency) setCurrency(res.currency);
@@ -233,7 +250,7 @@ export default function ExpenseModal({
 
       const matchedIds = new Set((res.participant_ids || []).map(Number));
       const nextMap = {};
-      members.forEach((m) => {
+      targetMembers.forEach((m) => {
         nextMap[m.user_id] = {
           included: matchedIds.has(m.user_id),
           value: '',
@@ -246,7 +263,7 @@ export default function ExpenseModal({
       setAiUsedFallback(Boolean(res.used_fallback));
 
       const rawUnmatched = Array.isArray(res.unmatched_names) ? res.unmatched_names : [];
-      const defaultMapId = members[0]?.user_id ? String(members[0].user_id) : '';
+      const defaultMapId = targetMembers[0]?.user_id ? String(targetMembers[0].user_id) : '';
       const payerNameLower = (res.paid_by_name || '').toLowerCase();
       setUnresolvedNames(
         rawUnmatched.map((name) => ({
@@ -260,7 +277,7 @@ export default function ExpenseModal({
 
       if (rawUnmatched.length > 0) {
         toast.info(
-          `Found ${rawUnmatched.length} person(s) not in this group (${rawUnmatched.join(
+          `Found ${rawUnmatched.length} ${rawUnmatched.length === 1 ? 'person' : 'people'} not in this group (${rawUnmatched.join(
             ', '
           )}). Create or map them below before adding.`,
           'Action needed'
@@ -348,6 +365,13 @@ export default function ExpenseModal({
     toast.success(`Mapped "${entry.name}" → ${matchedMember?.full_name || 'member'}.`);
   };
 
+  const voice = useVoiceInput({
+    onResult: (transcript) => {
+      setMagicText(transcript);
+      handleMagicParse(transcript);
+    },
+  });
+
   const handleSkipUnmatched = (name) => {
     setUnresolvedNames((prev) => prev.filter((item) => item.name !== name));
   };
@@ -376,7 +400,7 @@ export default function ExpenseModal({
       setItemAssignees(nextAssign);
       toast.success(
         res.items?.length
-          ? `Scanned ${res.items.length} item(s) from receipt.`
+          ? `Scanned ${res.items.length} ${res.items.length === 1 ? 'item' : 'items'} from receipt.`
           : 'Receipt details filled in!'
       );
     } catch (err) {
@@ -748,7 +772,8 @@ export default function ExpenseModal({
             >
               {effectiveGroups.map((g) => (
                 <option key={g.id} value={g.id}>
-                  {g.name} ({g.default_currency}) · {g.members?.length || 0} member(s)
+                  {g.name} ({g.default_currency}) · {g.members?.length || 0}{' '}
+                  {(g.members?.length || 0) === 1 ? 'member' : 'members'}
                 </option>
               ))}
             </select>
@@ -764,19 +789,40 @@ export default function ExpenseModal({
                   <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                   Describe your expense naturally
                 </span>
-                <button
-                  type="button"
-                  onClick={() => receiptInputRef.current?.click()}
-                  disabled={scanning}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCDCD8] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] transition hover:bg-[#F2F2EE] dark:border-[#2E2E33] dark:bg-[#1A1A1D] dark:text-[#E4E4E7]"
-                >
-                  {scanning ? (
-                    <span className="h-3 w-3 animate-spin rounded-full border-2 border-neutral-400 border-t-transparent" />
-                  ) : (
-                    <ScanLine className="h-3 w-3" />
+                <div className="flex items-center gap-1.5">
+                  {voice.supported && (
+                    <button
+                      type="button"
+                      onClick={voice.toggle}
+                      title={voice.listening ? 'Stop listening' : 'Speak expense'}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                        voice.listening
+                          ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300'
+                          : 'border-[#DCDCD8] bg-white text-[#111111] hover:bg-[#F2F2EE] dark:border-[#2E2E33] dark:bg-[#1A1A1D] dark:text-[#E4E4E7]'
+                      }`}
+                    >
+                      {voice.listening ? (
+                        <MicOff className="h-3 w-3 animate-pulse" />
+                      ) : (
+                        <Mic className="h-3 w-3" />
+                      )}
+                      {voice.listening ? 'Listening...' : 'Voice'}
+                    </button>
                   )}
-                  {scanning ? 'Scanning...' : 'Scan Receipt'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => receiptInputRef.current?.click()}
+                    disabled={scanning}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCDCD8] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] transition hover:bg-[#F2F2EE] dark:border-[#2E2E33] dark:bg-[#1A1A1D] dark:text-[#E4E4E7]"
+                  >
+                    {scanning ? (
+                      <span className="h-3 w-3 animate-spin rounded-full border-2 border-neutral-400 border-t-transparent" />
+                    ) : (
+                      <ScanLine className="h-3 w-3" />
+                    )}
+                    {scanning ? 'Scanning...' : 'Scan Receipt'}
+                  </button>
+                </div>
               </div>
 
               <textarea
@@ -1476,7 +1522,7 @@ export default function ExpenseModal({
 
               {pendingInvitedEmails.length > 0 && (
                 <p className="mt-2.5 text-[11px] text-sky-700 dark:text-sky-300">
-                  Note: Waiting on acceptance from registered invitee(s):{' '}
+                  Pending {pendingInvitedEmails.length === 1 ? 'invite' : 'invites'}:{' '}
                   {pendingInvitedEmails.join(', ')}.
                 </p>
               )}
