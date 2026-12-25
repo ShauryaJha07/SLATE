@@ -160,7 +160,12 @@ export default function GroupDetailPage() {
       toast.success(res.message || 'Member updated.');
       setMemberEmail('');
       if (res.invite_url) {
-        setLatestMemberInvite({ label: raw, url: res.invite_url, status: res.member_status });
+        setLatestMemberInvite({
+          label: raw,
+          url: res.invite_url,
+          status: res.member_status,
+          emailSent: Boolean(res.email_sent),
+        });
       }
       loadAll();
     } catch (err) {
@@ -204,7 +209,11 @@ export default function GroupDetailPage() {
       });
       setLatestInviteUrl(res.invite_url);
       setInviteEmail('');
-      toast.success('Secure invitation link generated.');
+      toast.success(
+        res.email_sent
+          ? `Invitation email sent to ${res.invited_email}!`
+          : 'Secure invitation link generated.'
+      );
       loadAll();
     } catch (err) {
       toast.error(err.message);
@@ -367,12 +376,15 @@ export default function GroupDetailPage() {
                 key={idx}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-white px-3 py-2 text-xs dark:border-emerald-500/20 dark:bg-[#161618]"
               >
-                <div className="min-w-0">
-                  <span className="font-semibold text-slate-900 dark:text-white">{lnk.email}</span>{' '}
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="font-semibold text-slate-900 dark:text-white">{lnk.email}</span>
                   <StatusBadge
                     status={lnk.status === 'added_unregistered' ? 'unregistered' : 'invited'}
                     label={lnk.status === 'added_unregistered' ? 'Added · Unregistered' : 'Invite Sent'}
                   />
+                  {lnk.email_sent && (
+                    <StatusBadge status="active" label="Email Sent" />
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -994,7 +1006,9 @@ export default function GroupDetailPage() {
                   {latestMemberInvite && (
                     <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10">
                       <p className="mb-1.5 font-medium text-emerald-900 dark:text-emerald-200">
-                        Share link with {latestMemberInvite.label}:
+                        {latestMemberInvite.emailSent
+                          ? `Invite email sent to ${latestMemberInvite.label}! Backup link:`
+                          : `Share link with ${latestMemberInvite.label}:`}
                       </p>
                       <div className="flex items-center gap-1.5">
                         <input

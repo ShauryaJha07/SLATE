@@ -104,7 +104,7 @@ export default function GroupModal({
       onGroupUpdated?.(updated);
       setNewMemberInput('');
       if (updated.invite_url) {
-        setLatestInvite({ label: raw, url: updated.invite_url });
+        setLatestInvite({ label: raw, url: updated.invite_url, emailSent: Boolean(updated.email_sent) });
       }
       toast.success(updated.message || `Added ${raw}.`);
     } catch (err) {
@@ -132,7 +132,18 @@ export default function GroupModal({
       setLiveGroup(updated);
       onGroupUpdated?.(updated);
       setEditingMemberId(null);
-      toast.success('Updated member details.');
+      if (updated.invite_url) {
+        setLatestInvite({
+          label: editMemberEmail.trim() || editMemberName.trim(),
+          url: updated.invite_url,
+          emailSent: Boolean(updated.email_sent),
+        });
+      }
+      toast.success(
+        updated.email_sent
+          ? `Updated member and sent an invite email to ${editMemberEmail.trim()}.`
+          : 'Updated member details.'
+      );
     } catch (err) {
       setMemberError(err.message || 'Could not update member.');
     } finally {
@@ -194,19 +205,23 @@ export default function GroupModal({
           default_currency: defaultCurrency,
           member_identifiers: emails,
         });
+        const emailNote =
+          created.emails_sent_count > 0
+            ? ` Sent ${created.emails_sent_count} invite email(s)!`
+            : '';
         if (created.added_unregistered_emails?.length && created.invited_emails?.length) {
           toast.success(
-            `Added ${created.added_unregistered_emails.length} unregistered email(s) for immediate splitting & sent ${created.invited_emails.length} invite(s)!`
+            `Added ${created.added_unregistered_emails.length} unregistered email(s) for immediate splitting & sent ${created.invited_emails.length} invite(s)!${emailNote}`
           );
         } else if (created.added_unregistered_emails?.length) {
           toast.success(
             `Group created! Added ${created.added_unregistered_emails.join(
               ', '
-            )} immediately so you can split bills right away.`
+            )} immediately so you can split bills right away.${emailNote}`
           );
         } else if (created.invited_emails?.length) {
           toast.success(
-            `Group "${created.name}" created and invitation(s) sent! Members join after accepting.`
+            `Group "${created.name}" created and invitation(s) sent! Members join after accepting.${emailNote}`
           );
         } else if (created.unregistered_emails?.length) {
           toast.info(
@@ -361,7 +376,9 @@ export default function GroupModal({
             {latestInvite && (
               <div className="rounded-xl border border-emerald-200 bg-white p-2.5 text-xs dark:border-emerald-500/30 dark:bg-[#161618]">
                 <p className="mb-1.5 font-medium text-emerald-800 dark:text-emerald-300">
-                  Share invite link with {latestInvite.label}:
+                  {latestInvite.emailSent
+                    ? `Invite email sent to ${latestInvite.label}! You can also share the link:`
+                    : `Share invite link with ${latestInvite.label}:`}
                 </p>
                 <div className="flex items-center gap-1.5">
                   <input readOnly value={latestInvite.url} className="slate-input flex-1 py-1 text-[11px]" />

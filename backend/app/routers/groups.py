@@ -38,6 +38,7 @@ from app.schemas.api import (
     UpdateMemberRequest,
 )
 from app.services.activity import log_activity, notify_group_members, notify_users
+from app.services.email_service import send_group_invitation_email
 from app.services.guests import (
     create_placeholder_user,
     is_guest_email,
@@ -783,6 +784,22 @@ def create_group(
 
     db.commit()
     db.refresh(group)
+
+    # Dispatch invite emails after commit so we never hold DB locks or send dead links on rollback
+    emails_sent_count = 0
+    for lnk in invite_links:
+        em_res = send_group_invitation_email(
+            to_email=lnk["email"],
+            group_name=group.name,
+            inviter_name=user.full_name,
+            invite_url=lnk["invite_url"],
+            is_unregistered=(lnk["status"] == "added_unregistered"),
+        )
+        lnk["email_sent"] = em_res["sent"]
+        lnk["email_status"] = em_res["status"]
+        if em_res["sent"]:
+            emails_sent_count += 1
+
     response = _serialize_group(db, group, user.id, include_details=True)
     if invited_emails:
         response["invited_emails"] = invited_emails
@@ -792,6 +809,7 @@ def create_group(
         response["unregistered_emails"] = unregistered_emails
     if invite_links:
         response["invite_links"] = invite_links
+        response["emails_sent_count"] = emails_sent_count
     return response
 
 
@@ -944,13 +962,27 @@ def add_member(
             entity_id=placeholder.id,
         )
         db.commit()
+        invite_url = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+        em_res = send_group_invitation_email(
+            to_email=target_email,
+            group_name=group.name,
+            inviter_name=user.full_name,
+            invite_url=invite_url,
+            is_unregistered=True,
+        )
         result = _serialize_group(db, group, user.id, include_details=True)
         result["message"] = (
-            f"Added {target_email} immediately so you can split bills now. "
-            "Share the invite link so they can sign up and claim their bills."
+            f"Added {target_email} immediately and sent an invite email!"
+            if em_res["sent"]
+            else (
+                f"Added {target_email} immediately so you can split bills now. "
+                "Share the invite link so they can sign up and claim their bills."
+            )
         )
         result["member_status"] = "added_unregistered"
-        result["invite_url"] = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+        result["invite_url"] = invite_url
+        result["email_sent"] = em_res["sent"]
+        result["email_status"] = em_res["status"]
         result["member"] = next((m for m in result["members"] if m["user_id"] == placeholder.id), None)
         return result
 
@@ -988,10 +1020,24 @@ def add_member(
             entity_id=target_user.id,
         )
         db.commit()
+        invite_url = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+        em_res = send_group_invitation_email(
+            to_email=target_user.email.lower(),
+            group_name=group.name,
+            inviter_name=user.full_name,
+            invite_url=invite_url,
+            is_unregistered=True,
+        )
         result = _serialize_group(db, group, user.id, include_details=True)
-        result["message"] = f"Added {target_user.email} immediately. You can split bills with them now."
+        result["message"] = (
+            f"Added {target_user.email} immediately and sent an invite email!"
+            if em_res["sent"]
+            else f"Added {target_user.email} immediately. You can split bills with them now."
+        )
         result["member_status"] = "added_unregistered"
-        result["invite_url"] = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+        result["invite_url"] = invite_url
+        result["email_sent"] = em_res["sent"]
+        result["email_status"] = em_res["status"]
         result["member"] = next((m for m in result["members"] if m["user_id"] == target_user.id), None)
         return result
 
@@ -1047,10 +1093,24 @@ def add_member(
         entity_id=target_user.id,
     )
     db.commit()
+    invite_url = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+    em_res = send_group_invitation_email(
+        to_email=target_email,
+        group_name=group.name,
+        inviter_name=user.full_name,
+        invite_url=invite_url,
+        is_unregistered=False,
+    )
     result = _serialize_group(db, group, user.id, include_details=True)
-    result["message"] = f"Invitation sent to {target_user.full_name}. They will join after accepting."
+    result["message"] = (
+        f"Invitation email sent to {target_user.full_name} ({target_email}). They will join after accepting."
+        if em_res["sent"]
+        else f"Invitation sent to {target_user.full_name}. They will join after accepting."
+    )
     result["member_status"] = "invited"
-    result["invite_url"] = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+    result["invite_url"] = invite_url
+    result["email_sent"] = em_res["sent"]
+    result["email_status"] = em_res["status"]
     return result
 
 
@@ -1087,6 +1147,8 @@ def update_member(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name cannot be empty.")
         target_user.full_name = cleaned
 
+    new_invite_token: str | None = None
+    new_invite_email: str | None = None
     if payload.email is not None:
         old_email = (target_user.email or "").strip().lower()
         new_email = str(payload.email).strip().lower()
@@ -1119,13 +1181,14 @@ def update_member(
             .first()
         )
         if not existing_inv:
-            _create_email_invitation(
+            _inv, new_invite_token = _create_email_invitation(
                 db,
                 group=group,
                 inviter=user,
                 target_email=new_email,
                 target_user=None,
             )
+            new_invite_email = new_email
 
     log_activity(
         db,
@@ -1137,7 +1200,21 @@ def update_member(
         entity_id=target_user.id,
     )
     db.commit()
-    return _serialize_group(db, group, user.id, include_details=True)
+    result = _serialize_group(db, group, user.id, include_details=True)
+    if new_invite_token and new_invite_email:
+        settings = get_settings()
+        invite_url = f"{settings.frontend_url.rstrip('/')}/join/{new_invite_token}"
+        em_res = send_group_invitation_email(
+            to_email=new_invite_email,
+            group_name=group.name,
+            inviter_name=user.full_name,
+            invite_url=invite_url,
+            is_unregistered=True,
+        )
+        result["invite_url"] = invite_url
+        result["email_sent"] = em_res["sent"]
+        result["email_status"] = em_res["status"]
+    return result
 
 
 @router.get("/{group_id}/members/{member_user_id}/impact", dependencies=[Depends(require_scope("read"))])
@@ -1455,6 +1532,18 @@ def create_invitation(
     db.refresh(invite)
 
     invite_url = f"{settings.frontend_url.rstrip('/')}/join/{raw_token}"
+    email_res = {"sent": False, "status": "not_applicable"}
+    if invite.invited_email:
+        target = db.query(User).filter(User.email == invite.invited_email).first()
+        is_unreg = (target is None) or bool(getattr(target, "is_placeholder", False))
+        email_res = send_group_invitation_email(
+            to_email=invite.invited_email,
+            group_name=group.name,
+            inviter_name=user.full_name,
+            invite_url=invite_url,
+            is_unregistered=is_unreg,
+        )
+
     return {
         "id": invite.id,
         "group_id": group.id,
@@ -1464,6 +1553,8 @@ def create_invitation(
         "max_uses": invite.max_uses,
         "expires_at": invite.expires_at,
         "status": invite.status,
+        "email_sent": email_res["sent"],
+        "email_status": email_res["status"],
     }
 
 

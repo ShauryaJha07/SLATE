@@ -63,8 +63,37 @@ class Settings(BaseSettings):
     api_key_rate_limit_per_minute: int = 60
     ai_rate_limit_per_minute: int = 20
 
+    # Outbound email for group invitations (optional: Resend API or SMTP)
+    email_provider: str = "auto"  # auto | resend | smtp | disabled
+    email_from: str = ""  # e.g. "SLATE <invites@yourdomain.com>" or "you@gmail.com"
+    email_timeout_seconds: float = 8.0
+    resend_api_key: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+
     # Uploads
     max_avatar_bytes: int = 2 * 1024 * 1024  # 2 MB
+
+    def resolved_email_provider(self) -> str | None:
+        """Return active email provider ('resend' or 'smtp'), or None if unconfigured/disabled."""
+        mode = (self.email_provider or "auto").strip().lower()
+        if mode == "disabled":
+            return None
+        has_resend = bool(self.resend_api_key.strip())
+        has_smtp = bool(self.smtp_host.strip())
+        if mode == "resend":
+            return "resend" if has_resend else None
+        if mode == "smtp":
+            return "smtp" if has_smtp else None
+        if has_resend:
+            return "resend"
+        if has_smtp:
+            return "smtp"
+        return None
 
     def get_cors_origins(self) -> List[str]:
         origins = [item.strip().rstrip("/") for item in self.cors_origins.split(",") if item.strip()]
